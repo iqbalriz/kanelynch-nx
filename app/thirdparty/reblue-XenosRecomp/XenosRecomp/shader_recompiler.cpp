@@ -2731,6 +2731,11 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
                 }
             }
             assert(locatedInput);
+            // kanelynch-nx (2026-12-04): say which element has no row (the assert is gone in a release build, and DXC
+            // only says "partial explicit stage input location assignment").
+            if (!locatedInput)
+                fprintf(stderr, "renut_vertex_input_without_location: %s%u\n",
+                    USAGE_SEMANTICS[uint32_t(vertexElement.usage)], uint32_t(vertexElement.usageIndex));
 
             println("in {0} i{1}{2} : {3}{2},", usageType, USAGE_VARIABLES[uint32_t(vertexElement.usage)],
                 uint32_t(vertexElement.usageIndex), USAGE_SEMANTICS[uint32_t(vertexElement.usage)]);
