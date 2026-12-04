@@ -74,3 +74,84 @@ base, the Switch the main goal; work uninterrupted, decisions written down here.
   icon.
 - `KATAMARI_RENUT_HOOKS` defaults to OFF (`app/cmake/banjo_renut_gpu.cmake`) until Renut's hooks are moved to this game's
   Direct3D; the base's other address hooks were already behind `KATAMARI_BANJO_ADDRESS_HOOKS` (0).
+
+## The PC build (2026-12-04)
+
+What this PC lacked, and what stands in (none of it game data; the binaries are git-ignored):
+
+- **Host glslangValidator** (the native renderer's EDRAM compute shaders): `tools/build_glslang.bat`, from the SDK's
+  glslang, as the base says.
+- **DXC with SPIR-V.** Renut's XenosRecomp and its host shaders compile HLSL to SPIR-V; the reblue `dxc-bin` binaries
+  are not in the base's files, the Windows SDK's DXC is built without SPIR-V, and downloads are out. RenderDoc 1.46's
+  `plugins\d3d12\dxcompiler.dll` has the SPIR-V back end: `tools/build_dxc_shim.bat` fills `dxc-bin` with it, the
+  Windows SDK's `dxil.dll` and import library, and `tools/dxc_shim/dxc_shim.cpp` as `dxc.exe` (the SDK's dxc.exe front
+  end refuses `-spirv` on its own; the shim passes the command line to the DLL and writes `-Fo` / `-Fh` as dxc.exe does).
+- **The output folder `sdk/out/win-amd64`** is shared by `tools/build_host.bat` (the code generator) and the PC build.
+  Rebuilding the generator with build_host after the PC build replaced the PC build's `rexruntime.dll/.lib` with the
+  host flavour (no Vulkan): rexgpu-xenos then failed to link. Rule here: build_host once; afterwards the generator is
+  rebuilt by the PC build (`cmake --build app\out\pc --target rexglue`).
+- **RENUT=OFF does not link** in this base (display_sync / frame_stats live in the renderer library). The PC build is
+  configured with `BANJO_RENUT_RENDERER=ON`, `KATAMARI_RENUT_HOOKS=OFF`; the boot chooses `banjo_renderer = "emulated"`
+  (the SDK's Xenos emulation) until Renut's hooks are at this game's Direct3D.
+
+Code-generation fixes:
+
+- `vspltw vD,vB,15` (8 sites in one function): the generator took the 5-bit UIMM as the word index (3 - 15 = -12, a
+  pshufd immediate clang refuses). The VMX unit uses the field's low 2 bits (low 3 for vsplth, 4 for vspltb), as Xenia
+  does: fixed in `sdk/src/codegen/builders/vector.cpp`; handoff 1.
+- `ldbrx` (7 sites): unimplemented (a trap that threw as the first mission loaded, `sub_823299B0`). Port 144's builders
+  turned on for this game: `extra_instructions = true` in `app/renut_config.toml` (exact; off in the base only because
+  a game without these instructions sees no change).
+
+## First boots on the PC (2026-12-04, emulated GPU)
+
+- `boot1`: the dirty-disc error at start: the game opens `UPDATE:\KaneAndLynch.zip` (the title update's archive), and
+  `update:` was not mounted. `tools/run_pc.ps1 -Update` (default `kanelynch\update`) passes `update_data_root`; the
+  Switch package needs the update folder too.
+- `boot3` (title update mounted): the title screen ("PRESS START") at 30 s; audio (XMA) decoding, files read; no
+  error lines.
+- `menu1` (`input_script` START then A): "User signed in as Kane", the main menu (Campaign / Multiplayer / Options),
+  Campaign, the loading screen of the first mission (`scenes\Locations\M01_A`), then the `ldbrx` trap above.
+- The intro movies (`Movies\*.wmv`) did not show before the title in these runs: to check when the movie player is
+  looked at ("Movies").
+
+## Coroutines (2026-12-04)
+
+`menu2` (after the `ldbrx` fix) crashed as the first mission loaded: `C0000028` (STATUS_INVALID_UNWIND_TARGET) in the
+host `longjmp` called by `sub_8251DFD0`. Glacier runs its scripted objects as **stack-copying coroutines**:
+
+- the scheduler `sub_8251DFD0` (co = `*(r31+84)`; its context `ctx = *(co+12)`, made by `sub_824CC900` when null) stores
+  its r1 at `ctx+1352` and setjmps into the global buffer `0x832CB460`. A coroutine that yielded (`*(co+8) == 2`) gets
+  its saved guest stack slice copied back (heap `ctx+1344`, size `ctx+1348`, to `r1 - size - 4096`) and a longjmp
+  into `ctx`; otherwise the body `sub_8251E890(co)` is called after a 4128-byte alloca (filled with 0xAA guards).
+  State 4 after the setjmp returns: the context is freed (`sub_824CC8B8`) and `co+12` cleared.
+- the yield `sub_8251E958` (508 call sites) setjmps into `ctx`, copies `r1 .. ctx+1352 - 4096` to the heap and
+  longjmps to `0x832CB460`; it returns 1 when resumed with 2. The body ends (state 4) with the same longjmp.
+
+The game's guest-stack copies are right on the host too; what is lost is the coroutine's *host* frames, which the
+longjmp out of the body unwinds, so the resume longjmps into a dead frame. Fix (`app/src/kanelynch_coroutines.cpp`,
+key `kanelynch_coroutine_fibers`, on; `kanelynch_coroutine_stack_kb` 2048):
+
+- the body is hooked (`REX_HOOK_RAW(sub_8251E890)`; `direct_calls.py --redo` sends the scheduler's call through it):
+  each coroutine body runs on a host fiber of its own (`rex::thread::Fiber`, Windows fibers / the SDK's aarch64
+  switch), keyed by its context address;
+- `ppc_longjmp` got a hook (`g_ppc_longjmp_hook` in the codegen's pch template and in `app/generated/renut_pch.h`,
+  null for every other game; handoff 2). On a coroutine's fiber a longjmp to `0x832CB460` switches back to the
+  scheduler's fiber, which does that longjmp on its own stack; on the scheduler's side a longjmp into a suspended
+  coroutine's `ctx` switches to its fiber, which does it there, where the yield's setjmp is;
+- the guest registers need nothing: each setjmp site reloads the whole PPCContext it saved (`ctx = env`, the codegen's
+  setjmp form), so the thread's one PPCContext is right after every switch;
+- state 4 after a coroutine switched back: its fiber is destroyed. A context made again at the address of a fiber that
+  never ended gets a new fiber (counted as "dropped" in the `[coroutine]` lines).
+
+Exact: the guest sees the same memory and registers as on the console; only where the host frames live changes.
+
+Two mistakes on the way (runs `coro1`-`coro4`): the first check took addresses from 0xF0000000 up as implausible, and
+the coroutine objects and contexts live in the physical heap (0xF4CF7020); then the reads of `co+12` / `co+8` used
+`base + ea`, while the physical heap sits 4 KB further on in the host's view (`REX_PHYS_HOST_OFFSET`): every coroutine
+object up there read as garbage and fell back to the game's code (the process died without a crash record).
+`kanelynch_coroutine_trace = N` logs the first N events (new / out / in / back, with the guest r1 and the state).
+
+`coro5` (300 s, emulated GPU, `input_script` START and A presses): **gameplay**. The first mission's opening cutscene
+(the prison truck), then Kane in control in the street ("Get a move on." at 285 s); 5,194 coroutines started, 5,000
+ended, about 200 live, 94,846 switches, none left to the game's code, no crash.

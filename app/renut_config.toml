@@ -30,6 +30,11 @@ fp_copy_pairs = true
 fp_copy_forwarding = true
 div_inline = true
 fp_moves_modeless = true
+# kanelynch-nx (2026-12-04): port 144's builders (off-by-default.md section 5: exact, off only because a game without the
+# instructions sees no change). Kane & Lynch has 7 `ldbrx` (load doubleword byte-reversed), the first in sub_823299B0
+# (0x823299C4), which threw from the trap as the first mission loaded (PC run menu1). No other instruction of the
+# extra set is in the generated tree (the only other REX_UNIMPLEMENTED are the 484 `tw` asserts).
+extra_instructions = true
 # The register "diet" keys (non_volatile_as_local, elide_lr_stores, non_argument_as_local) wait for this game's own
 # audits (tools/read_before_write.py, tools/non_argument_audit.py), as Katamari's first generations did
 # (docs/kanelynch-notes.md, "Code generation").

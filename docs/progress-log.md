@@ -11,3 +11,8 @@ One line per step, newest last. Times are local (the PC's clock).
 - 2026-12-04 20:xx: Katamari's pieces taken out (movie hook, stage diagnostic, hand natives, DLC list, tomls, PGO
   profiles, dist folder, icon); Renut's Katamari hooks off by default; post_codegen.py in full (exit 0); Ryujinx data
   folder `ryu-data\kanelynch` made and the run scripts pointed at it; first PC build started (RENUT=OFF).
+- 2026-12-04 21:xx-23:xx: first PC build and boot (emulated GPU): title screen, main menu, first mission loading;
+  `vspltw` UIMM fix (handoff 1), `extra_instructions` for `ldbrx`, the shader scan (318 containers), the dxc shim.
+- 2026-12-05 00:xx: Glacier's stack-copying coroutines on host fibers (`src/kanelynch_coroutines.cpp`, a
+  `ppc_longjmp` hook in the pch template: handoff 2; guest_fibers.cpp's physical-heap reads: handoff 3). PC run
+  `coro5`: **gameplay** in the first mission, 300 s, no crash.
