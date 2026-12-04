@@ -495,7 +495,7 @@ std::vector<Setting> MakeSettings(const std::string& file) {
   add(T_SMAA, "banjo_renut_smaa", false, on_off(), 0, Tr(H_SMAA));
   // katamari-nx (2026-11-24, the user: "Make sure 4xmsaa is on by default"): Katamari's default is 4x (its toml and
   // built-in settings), so the menu's reset gives 4x there; the base's default stays off (port 118).
-#if defined(KATAMARI_BUILTIN_CONFIG)
+#if defined(KANELYNCH_BUILTIN_CONFIG)
   constexpr int kMsaaDefault = 2;
 #else
   constexpr int kMsaaDefault = 0;

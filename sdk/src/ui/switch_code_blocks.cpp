@@ -27,7 +27,7 @@
  * An emulator runs NROs without a loader, as CodeStatic memory, which can't be unmapped. There the code stays where it is
  * and the swap is tested on pages of its own instead.
  *
- * banjo_code_blocks = false in katamari.toml turns it off. The cvars aren't read yet, so this looks at the file itself; the
+ * banjo_code_blocks = false in kanelynch.toml turns it off. The cvars aren't read yet, so this looks at the file itself; the
  * cvar is in guest_memory_switch.cpp, so the key is known. The built-in defaults can't turn it off.
  */
 #if defined(__SWITCH__)
@@ -41,7 +41,7 @@
 
 // ssasr-nx (2026-11-25): the player's toml next to the NRO (app/CMakeLists.txt sets it per port).
 #ifndef REX_SWITCH_TOML_NAME
-#define REX_SWITCH_TOML_NAME "katamari.toml"
+#define REX_SWITCH_TOML_NAME "kanelynch.toml"
 #endif
 
 extern "C" {
