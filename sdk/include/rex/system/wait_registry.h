@@ -25,6 +25,9 @@ extern std::atomic<bool> g_reads_on;  // the file reads (the quiet trigger needs
 enum WaitKind : uint32_t { kWaitOne = 1, kWaitAny = 2, kWaitAll = 3, kSignalAndWait = 4 };
 enum SignalKind : uint32_t { kSet = 1, kPulse = 2, kReset = 3, kRelease = 4 };
 
+// kanelynch-nx (2026-12-05): turns the waits on or off from an app linked against the runtime DLL (PC), which
+// cannot reach g_on itself.
+void SetOn(bool on);
 void BeginSlow(uint32_t handle, uint32_t object_type, uint32_t count, uint32_t kind, int64_t timeout_ms);
 void EndSlow();
 void NoteSignalSlow(uint32_t handle, uint32_t kind);

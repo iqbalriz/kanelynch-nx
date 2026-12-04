@@ -155,3 +155,146 @@ object up there read as garbage and fell back to the game's code (the process di
 `coro5` (300 s, emulated GPU, `input_script` START and A presses): **gameplay**. The first mission's opening cutscene
 (the prison truck), then Kane in control in the street ("Get a move on." at 285 s); 5,194 coroutines started, 5,000
 ended, about 200 live, 94,846 switches, none left to the game's code, no crash.
+
+## Renut at Kane & Lynch's Direct3D (XDK 2.0.6132; 2026-12-05)
+
+Renut's hooks, device offsets and guest data addresses are Beautiful Katamari's (XDK 2.0.5632). No other port's
+generated tree or image is on this PC, so everything below comes from Kane & Lynch's own image and the two signature
+tables (`tools/xdk_2.0.5632_renut_sigs.json` Katamari, `tools/xdk_2.0.6534_renut_sigs.json` Poker Smash).
+
+### Placing the hooks
+
+`tools/xdk_sigmatch.py find` (struct mask): Katamari's table gives 181 leads, Poker Smash's 289; 168 agree, 9 differ
+(render-state getters: settled by the state table below), 42 have no lead. Kane & Lynch's private-part functions match
+Poker Smash's signatures, not Katamari's: its device layout is close to 2.0.6534's. The 42 are placed by link order
+(`tools/kanelynch_d3d_gaps.py`: the functions between the leads of the nearest placed neighbours, with their sizes
+against the table's) and read by hand (`out/renut_map/`).
+
+### The device layout (`tools/kanelynch_device_offsets_recover.py`)
+
+The 5632 table holds the SHA-1 of each of Katamari's functions with field offsets kept. For a function placed here with
+Katamari's instruction count, rewriting its device offsets by candidate shifts until the hash is Katamari's gives
+Katamari's offset of each field exactly: 41 offsets from 285 functions; with the zones below 69 functions reproduce
+Katamari's hash, 30 do not (their code changed between the XDKs; their offsets read by hand). Katamari -> Kane & Lynch:
+
+| Katamari offsets | shift | evidence |
+|---|---|---|
+| 0 .. 10940 | 0 | hashes (10752 .. 10940) |
+| ~11764 .. 13180 | +8 | hashes: VertexDeclaration 11812 -> 11820, the render-state block 11840.. -> 11848.., sampler fields, IndexBuffer .. DepthStencil 12432..12448 -> 12440..12456, 12668 -> 12676; read: PixelShader / VertexShader 0x318C / 0x3190 -> 0x3194 / 0x3198, the snapshot end 0x31A0 -> 0x31A8 (12,712 bytes, as 2.0.6534's), Predication 0x319C -> 0x31A4, BeginTiling's TilingSurfaces 0x31B0 -> 0x31B8, TileCount 0x31C4 -> 0x31CC, TileRects 0x31C8 -> 0x31D0, TileOrigins 0x32B8 -> 0x32C0, the extents 0x3374/78 -> 0x337C/80, Flags 0x337C -> 0x3384 |
+| 13184 .. 13428 | +16 | BeginTiling: clear colour 0x3380 -> 0x3390 (std, 8 bytes inserted after Flags), ClearZ 0x3390 -> 0x33A0, ClearStencil -> 0x33A4; hashes 13232 / 13240 -> 13248 / 13256; InKickOff 13216 -> 13232, VerticesRingEnd 13428 -> 13444 (BeginVertices) |
+| 13480 .. 21560 | +24 | hash: PresentInterval 13572 -> 13596; read: CommandBuffer 13492 -> 13516, display mode 13520.. -> 13544.., 0x3510 -> 0x3528, 0x3530 -> 0x3548, scaler 0x3584 -> 0x359C, auto surfaces 14800.. -> 14824.., fence words 14888.. -> 14912.., critical sections 14920 / 14948 -> 14944 / 14972 (addi), gamma ramp 14980 -> 15004, SwapCount 16536 -> 16560, 16684 / 16688 -> 16708 / 16712, SideBuffer 16704 -> 16728 (CreateDevice stores XMemAlloc(4800) there), FenceNoWrite 21508 -> 21532, display mode 21516..21528 -> 21540..21552, the -1 words 21532 / 36 -> 21556 / 60, perf frequency 21560 -> 21584 |
+| 21672, 22244 / 22248 | +28 | the 41 -1 words (`addi r11,r31,21700; li r9,-1; li r10,41`), the gamma pending words (22272 / 22276, the 1536-byte copy) |
+| 22264 | +36 | hash: BehaviorFlags -> 22300 |
+| allocation | 0x5800, cleared 0x5780 | `Direct3D_CreateDevice` `sub_82587080`: `li r3,22528` (128-aligned), `li r5,22400`; Katamari 0x5700 |
+
+These are the same as Banjo-Kazooie: Nuts & Bolts' title update 3 from 13232 to 16728 (InKickOff, VerticesRingEnd,
+CommandBuffer, PresentInterval, the critical sections, SideBuffer).
+
+### Guest data
+
+| What | Katamari | Kane & Lynch | Evidence |
+|---|---|---|---|
+| render / sampler state tables | `0x82AD8E48` / `0x82AD9308` | `0x82AA7B00` / `0x82AA7FC0` | {getter, setter, default} x 101 and x 20 (records 0-9 the stubs `8226CDD0` / `8247AAC0`); record 10 ZEnable `825881C8` |
+| XDK build qword (device +10880) | `0x82AD93F8` | `0x82AEE070` | CreateDevice's `ld r11,-8080(0x82AF0000)`, `std r11,10880(r31)` |
+| VdGlobalDevice import record | `0x82000750` | `0x82000974` | holds 0xFFCAE000, the kernel variable Katamari's resolves to; read by 9 D3D functions |
+| D3DCAPS9 | `0x820FC1F8` | `0x820FE188` | GetDeviceCaps `sub_825947B0`: memcpy(out, it, 304) |
+| full viewport | `0x820FAEB4` | `0x820FE0F8` | D3D_SetSurfaceInfo `sub_82587460`, BeginTiling's SetViewport |
+| format table | `0x820FA9D0` | `0x820FE078` | read by the 8 texture-layout functions (`sub_82591A38` ...) |
+| XPhysicalAlloc's no-large-pages flag | `0x8315DFE0` | `0x82AEEC04` | XPhysicalAlloc `sub_8268E508` (the MmAllocatePhysicalMemoryEx caller) |
+| HiZ owner | `0x8315E830` | `0x8330C1CC` | CreateSurface `sub_82593370`: claims it when 0 |
+| XMemFree / XMemAlloc | `sub_824CAB98` | `sub_8268E690` / `sub_8268E5F8` | frees with `lis r4,0xB1800000` |
+
+### The remap (applied 2026-12-05)
+
+- `tools/renut_hook_remap_kanelynch.py`: each hook line by the D3D name in its comment; the hand map
+  (`tools/renut_hook_map_kanelynch.txt`, 36 lines), then the state table (`out/renut_map/state_hooks.json`, 222), then the
+  2.0.6534 leads (61), then the 2.0.5632 leads (2: Acquire / ReleaseThreadOwnership, `lwz 10888` / `stw 10888`, as
+  Katamari's). 311 hooks registered here; 10 left unhooked because they are not linked in this game (the hand map's
+  `-` lines: GetCubeMapSurface, GetVolumeLevel, Lock3DSurface, Surface_LockRect / UnlockRect, Volume_LockBox,
+  SetTexture_Inline, DrawIndexedTessellatedVertices, BeginRingManual (no `lwz r3,48(r3); blr` in the Direct3D range),
+  UnsetAll (inlined in Uninitialize)). The 33 hooks Katamari left unhooked stay so (none has a lead here). Report:
+  `out/renut_map/remap_report.txt`; each changed line carries `// kanelynch-nx: Katamari sub_X, <evidence>`.
+- `tools/kanelynch_device_zones_apply.py`: the zones above on 150 offset tokens (d3d.h, d3d_native.h,
+  d3d_native_state.cpp, hooks/*.cpp, render/draw.cpp, render/draw.h), each line tagged `// kanelynch-nx: X->Y`. Besides the
+  `katamari-nx:` sites, a scan of the device accessors found the untagged ones (state.cpp's viewport / scissor log,
+  device.cpp's -1 word list and the 0x34B8..0x34CC loop, `B(0x2F93)` -> 0x2F9B, draw.h's field boundaries 0x2DF8 / 0x2EF8 /
+  0x2F98 -> +8). kDeviceAllocSize is 0x5780 (the game's cleared size; Renut's block puts the side buffer after it),
+  kDeviceSnapshotSize 0x31A8. `kDeltaPrivateUnreadEnd` 11776 stays (conservative: K&L's first read field there is 11772+).
+- The guest data of the table above in `d3d_native_state.cpp`, `hooks/device.cpp`, `hooks/draw.cpp`, `hooks/resource.cpp`;
+  `GameXMemFree` is `sub_8268E690` (address r3, attributes r4).
+- `KATAMARI_RENUT_HOOKS` (the base's option name, read by `banjo_renut_select.h`) defaults ON in
+  `cmake/banjo_renut_gpu.cmake`; the PC cache needs `-DKATAMARI_RENUT_HOOKS=ON` once.
+
+### D3D9LTCG forms and argument registers (`tools/kanelynch_hook_args.py`)
+
+Each registered hook's C++ parameters against the registers its function here reads on entry (the hook macro hands
+integers r3.. and floats f1.. independently). 280 match; the rest:
+
+| Function | Here | Hook |
+|---|---|---|
+| Direct3D_CreateDevice `sub_82587080` | reads r7 (pPresentParameters) only; BehaviorFlags 0x0C000001 stored; the device written to the global `0x83310878` (0 first), not through r8 | raw: `(0, 1, 0, 1, r7, &0x83310878)` (the hook turns 1 into 0x0C000001) |
+| BeginTiling `sub_8259C4C8` | r3, r5 Count, r6 rects; Flags 1 (no first clear), colour 0, ClearZ 1.0 (`0x8210F7EC`), stencil 0; also zeroes +12716 | raw: `BeginTilingImpl(r3, r5, r6, 0, 1, 1.0f, 0)`, then +12716 = 0 |
+| EndTiling `sub_8259C710` | r3, r6 pDestTexture (r5 saved, unread); ResolveFlags 0 (+0x100/0x200 but the last tile), last tile colour `0x820978E0` (zero), Z 1.0, stencil 0, no parameters | raw: `EndTilingImpl(r3, true, 0, 0, r6, 0x820978E0, 1.0f, 0, 0)` |
+| DrawVerticesUP `sub_8259B568` | r3, r5 count, r6 data; PrimitiveType 6 and stride 44 constant inside; the caller's `li r4,6` is a REX_DEAD_DEF | raw: `(r3, 6, r5, r6, 44)` |
+| SetTexture `sub_825935B8`, SetStreamSource `sub_82589F58` | read one register more (r6 / r8): the caller's precomputed dirty bit, `or`-ed into the device's pending mask (+24) | the hooks mark their own state: unchanged |
+| DrawIndexedVertices `sub_8259BF00` | BaseVertexIndex r5 not read | all 10 callers set r5 = 0: unchanged |
+| Resolve `sub_82596A30` | DestLevel r8 not read | all 19 callers set r8 = 0: unchanged |
+| GetDeviceCaps, BlockOnFence, LockResource, VB / IB Lock, CreateVertexBuffer, CreateTexture, SetGammaRamp / SetPWLGamma | do not read a register the hook leaves unused (`/*name*/`) | unchanged |
+| Lock2DSurface, LineTexture_LockRect, Get2D / 3DSurfaceDesc, LockSurface, SetViewport, D3D_SetViewport, ClearF, Clear | read the rest after the first call (pass-through to the callee, or after the FPR save helper / a branch) | unchanged |
+
+No call site of a registered hook has a REX_DEAD_DEF on a register the hook uses, DrawVerticesUP's r4 aside.
+
+### Link fixes for Kane & Lynch's own functions
+
+- GetCurrentThreadId: Katamari's `sub_824C1C10` becomes `sub_8268DDB8` (`lwz r11,256(r13); lwz r3,332(r11); blr`, the
+  only copy in this image), imported in `hooks/device.cpp` as `GuestGetCurrentThreadId`.
+- The SDK's wait registry (`rex/system/wait_registry.h`) gets `SetOn(bool)`: the runtime DLL exports functions, not its
+  `g_on`, so the key `kanelynch_wait_dump_s` (src/kanelynch_keys.cpp: blocked guest waits with their guest callers every
+  N s) turns it on through a function. Handoff (non-game-specific).
+
+## Renut boots and the stop after START (2026-12-05)
+
+Runs `renut1`, `hang1`-`hang6` (`--banjo_renderer=renut --renut_gpu_backend=vulkan`, START at 28 s, A presses):
+the device is made, about 30 fps, 13-19k draws per 10 s (600-1,384 skipped for want of a host shader). The captures are
+black. About 20 s after START the game stops presenting.
+
+What stops (wait dump `hang3`, host stacks `hang4` with `tools/host_stacks.py`, the player trace `hang5`/`hang6` with
+`--kanelynch_player_trace`, src/kanelynch_player_diag.cpp):
+- The game plays a loading movie through its video player (XMV-like, vtables 0x8204C1E0 / 0x8204C8E0) synchronously on
+  the main thread: slot 80 (`sub_827C82D0`) -> Play, slot 76 (`sub_827CA638`), which waits on the player's event +132
+  ("frame decoded", slot 176) and renders the frames it gets. The player's four threads: decoders at +264 (slot 140,
+  `sub_827C9858`) and +268 (slot 144, `sub_827C9B40`), and +272 / +276 (slots 148 / 152), made suspended by Open (slot 36,
+  `sub_827C9E50`); Play resumes the two decoders.
+- The +268 decoder's stream (source +48, vtable 0x8204BFA0) fails its first decode step: slot 120 `sub_827BD6C0` (a WMA-
+  style codec: `sub_827C4F00`, `sub_827C5010`, state at +520) returns 0x8000FFFF. The decoder calls the player's error
+  handler (slot 96, `sub_827C84F0`: state +224 = 2, every event set once) and suspends itself. Play wakes once, finds no
+  frame and waits again: no one sets +132 any more. The game's render thread (`sub_821E0F18`) waits on its per-frame
+  event (F80000B0), which the main thread no longer sets.
+- **The same happened on the emulated GPU** (`emu8`, `emu9`, `--gpu_plugin=xenos`: the save-game screen, then LOADING
+  for good), while `coro5` (the same inputs, before the remap) played this same movie and went on to gameplay. A CPU-side
+  regression, not Renut's.
+- **Cause: `post_codegen.py` run a second time over an already processed tree** (after the remap). Some passes undo their
+  previous work first (dead_ctx_defs restored 164 files and redid them); `leaf_dead_stores` has no undo and wrote 2 files,
+  so the first run's decisions stayed, taken while 91 fewer functions counted as having their address taken (the hooks
+  had not named the D3D functions yet). The trees differ in 53 files: the second-run tree drops return-value stores
+  (`REX_DEAD_DEF(r3, ctx.r3.s64 = 0 / 1)` before a `blr` in sub_8220E690, sub_82741A70, sub_82910020, sub_829D6FC8,
+  sub_82896180 and others) and has other float-load / store forms. The codec's own files are identical.
+- **Fix: a fresh codegen, then one post_codegen** (out/codegen of 02:0x, out/post_codegen_fresh.log; the twice-processed
+  tree kept in out/gen_twice). `emu10`: the movie decodes, Play returns, the first mission's opening cutscene at 75 s,
+  as `coro5`. Rule from here: **after a hook change, run tools/codegen.ps1 before tools/post_codegen.py**, never
+  post_codegen alone. Handoff 6.
+- The emulated GPU needs `--gpu_plugin=xenos` (the staged rexgpu-xenos.dll); without it the game draws nothing.
+
+### Guest physical memory with Renut
+
+`renut2` (fresh tree, Renut): gameplay loading at about 55 s, then the game's own 15 MB `XPhysicalAlloc`
+(MmAllocatePhysicalMemoryEx 0xEC8C00, range A0000000-BFFFFFFF, 64 KB alignment) found no contiguous range (15 MB free in
+pieces, the largest 14 MB), a 4 MB file read went to address 0 and the game called XamShowDirtyDiscErrorUI. Renut's
+resource memory was small (`renut3`, `ilomilo_physical_census`: 3-21 live, 7-30 MB); its fixed blocks were 64 MB of record
+heap, 4 MB ring sink, 1 MB ring data and 4 MB vertex scratch. `renut_record_heap_mb` now defaults to **16** here
+(src/renut_engine/gpu/guest/guest_records.cpp, as GTA IV's port cut its own): `renut4` ran 150 s into the first mission
+with no allocation failure, 30 fps, 60-84k draws per 10 s.
+
+`renut4`'s picture: the title screen is right; in the first mission the characters draw but the scene does not: 69-82k
+draws per 10 s are skipped with "no host shader" (the shader cache has the 328 containers of the data scan; 53 more were
+captured in the run and go into the next build).

@@ -28,7 +28,23 @@
 // renut-ultimate (2026-11-07): locations 23-27 hold one of two sets. The hardware takes 32 vertex inputs and the host binds
 // every row of the table below, and halo3-nx's set, vivapinata-nx's and rr6-nx's TANGENT1 together would be 34. halo3-nx's
 // by default; vivapinata-nx's morph inputs with RENUT_VERTEX_INPUTS_MORPH defined, for the translator and the host alike.
-#if defined(RENUT_VERTEX_INPUTS_MORPH)
+// kanelynch-nx (2026-12-05): Kane & Lynch's vertex shaders read COLOR0-7 and BINORMAL1 (a census of the 188 vertex
+// containers in out/renut_shader_dump: COLOR3 54, COLOR7 13, BINORMAL1 9, COLOR6 4, COLOR4 2, COLOR5 2) and never
+// BLENDWEIGHT1-3, POSITION2-4 or TEXCOORD4-10. Without rows, 54 shaders failed in DXC ("partial explicit stage input
+// location assignment") and most of the first mission's draws were skipped ("no host shader"). Its set: COLOR3-5 at
+// 23-25 (halo3-nx's BLENDWEIGHT1-3), COLOR2 and NORMAL1 kept at 26 / 27, COLOR6, COLOR7 and BINORMAL1 at 29-31 (free
+// with POSITION5-7 and NORMAL2 off). On by default in this port; for the translator and the host alike.
+#ifndef RENUT_VERTEX_INPUTS_KANELYNCH
+#define RENUT_VERTEX_INPUTS_KANELYNCH 1
+#endif
+#if RENUT_VERTEX_INPUTS_KANELYNCH && !defined(RENUT_VERTEX_INPUTS_MORPH)
+#define RENUT_VERTEX_INPUTS_23_27(X) \
+    X(Color,     3, 23) \
+    X(Color,     4, 24) \
+    X(Color,     5, 25) \
+    X(Color,     2, 26) \
+    X(Normal,    1, 27)
+#elif defined(RENUT_VERTEX_INPUTS_MORPH)
 #define RENUT_VERTEX_INPUTS_23_27(X) \
     /* vivapinata-nx (tools/viva_vertex_inputs.py): morph targets. */ \
     X(Position,  5, 23) \
@@ -54,7 +70,13 @@
 #ifndef RENUT_VERTEX_INPUTS_POSITION5_7
 #define RENUT_VERTEX_INPUTS_POSITION5_7 0
 #endif
-#if !defined(RENUT_VERTEX_INPUTS_MORPH) && RENUT_VERTEX_INPUTS_POSITION5_7
+#if RENUT_VERTEX_INPUTS_KANELYNCH && !defined(RENUT_VERTEX_INPUTS_MORPH) && !RENUT_VERTEX_INPUTS_POSITION5_7 && \
+    !RENUT_VERTEX_INPUT_NORMAL2
+#define RENUT_VERTEX_INPUTS_29_31(X) \
+    X(Color,     6, 29) \
+    X(Color,     7, 30) \
+    X(Binormal,  1, 31)
+#elif !defined(RENUT_VERTEX_INPUTS_MORPH) && RENUT_VERTEX_INPUTS_POSITION5_7
 #define RENUT_VERTEX_INPUTS_29_31(X) \
     X(Position,  5, 29) \
     X(Position,  6, 30) \

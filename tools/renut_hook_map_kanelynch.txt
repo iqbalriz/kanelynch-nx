@@ -1,0 +1,45 @@
+# kanelynch-nx (2026-12-05): Renut's hooks placed by hand in Kane & Lynch (XDK 2.0.6132), read by
+# tools/renut_hook_remap_kanelynch.py before the state table and the signature leads. One line per hook: its D3D name,
+# this game's address (or - : not linked here, left unhooked), the evidence. docs/kanelynch-notes.md, "Renut at Kane &
+# Lynch's Direct3D". Call chains: tools/kanelynch_callers.py; sizes against the tables' (Katamari / Poker Smash).
+#
+# Device creation and presentation
+Direct3D_CreateDevice                 82587080  allocates 0x5800 (128-aligned), clears 0x5780, XDK qword at +10880, SideBuffer = XMemAlloc(4800) at +16728, calls the device init sub_8259D828; 56 instructions (Katamari 53)
+D3DDevice_Present                     82594618  SetRenderTarget, SynchronizeToPresentationInterval, Resolve, KickOff, SetViewport, SetScissorRect, Swap; one caller (sub_827CB778); several game functions carry inlined copies (they call Sync, Resolve and Swap directly)
+D3DDevice_Swap                        82593F00  the only VdSwap caller; 454 instructions (Poker Smash 357)
+D3DDevice_Resolve                     82596A30  called by Present, EndTiling (x2) and the game; 963 instructions (Poker Smash 949)
+D3D_CDevice_KickOff                   8259A718  63 instructions, as Poker Smash's; Present and ResetAllState call it when the ring is past its guarantee
+D3DDevice_BlockUntilIdle              8259AB00  30 instructions (29); the uninitialize calls it twice
+D3DDevice_SetRingBufferParameters     8259AC48  the only VdInitializeRingBuffer caller; 287 instructions (273)
+D3D_CDevice_Uninitialize              8259DA48  VdShutdownEngines, VdSetGraphicsInterruptCallback; called by D3DDevice_Release (sub_82587178) and the game; UnsetAll and BlockUntilIdle inlined in it (136 instructions, Katamari 79)
+D3D_XenonGpu_Initialize               825A47A8  called by the device init; 116 instructions, as Poker Smash's
+D3D_InitializeApiState                8259D1C0  called by the device init; reads the state tables 0x82AA7B00 / 0x82AA7FC0; 156 instructions (154)
+D3D_InitializePresentationParameters  8259D430  called by the device init; makes the auto surfaces (+14824..14832); calls SetGammaRamp then SetPWLGamma; 173 instructions (143)
+D3D_ResetAllState                     82587338  (device, skip_packets r4); the device init calls it last; also Swap, BeginTiling, EndTiling
+D3DDevice_SetGammaRamp                8258A7D0  called by InitializePresentationParameters first and the game; the gamma ramp +15004, the pending words +22272/22276; 49 instructions, as Katamari's
+D3DDevice_SetPWLGamma                 8258A898  called by InitializePresentationParameters second; 49 instructions
+D3D_CDevice_BlockOnFence              82599E80  calls D3D_CBlocker_Check (sub_82586FA8); 50 instructions (49)
+# Resources
+D3DDevice_CreateSurface               82593370  claims the HiZ owner 0x8330C1CC when 0; 89 instructions (74)
+D3DTexture_GetSurfaceLevel            82593148  between GetLevelCount and CreateTexture, as in both tables; 52 instructions (46)
+D3DLineTexture_LockRect               82593218  `li r4,0; b D3D_Lock2DSurface`, 6 instructions, as Katamari's
+D3D_LockSurface                       82592A70  called by D3D_Lock2DSurface and directly by the game (the lock wrappers inlined); calls LockResource; 49 instructions (50)
+D3D_GetLevelLayout                    82592038  the one function between its table neighbours; 241 instructions, as Poker Smash's
+D3D_GetSubresourceLayout              82592600  between its table neighbours; 283 instructions (303)
+D3D_LockResource                      82597B40  reads the VdGlobalDevice record 0x82000974; called by LockSurface and the vertex / index buffer locks; 164 instructions (141)
+D3D_UnlockResource                    82597DD0  the vertex / index / constant buffer and texture unlocks branch to it; 73 instructions (65)
+D3DResource_Destroy                   82597940  called by D3DResource_Release (sub_82597F70); the HiZ owner; 128 instructions (121)
+# Draws
+D3DDevice_DrawIndexedVertices         8259BF00  after DrawVertices, as in both tables; 278 instructions, as Poker Smash's
+D3DDevice_DrawVerticesUP              8259B568  between BeginVertices and DrawVertices; 18 instructions, as Poker Smash's
+# Not linked in Kane & Lynch (the game calls the functions below them directly, or never uses them)
+D3DCubeTexture_GetCubeMapSurface      -  no 46-instruction function besides GetSurfaceLevel between the table neighbours
+D3DVolumeTexture_GetVolumeLevel       -  as above
+D3D_Lock3DSurface                     -  nothing between D3D_Lock2DSurface and D3D_SetTextureHeader
+D3DSurface_LockRect                   -  the game calls D3D_LockSurface directly
+D3DSurface_UnlockRect                 -  the game's inlined unlocks call D3D_UnlockResource
+D3DVolume_LockBox                     -  nothing between the volume functions
+D3DDevice_SetTexture_Inline           -  the game calls D3DDevice_SetTexture (sub_825935B8) directly
+D3DDevice_DrawIndexedTessellatedVertices  -  none found; the game does not tessellate
+D3D_CDevice_BeginRingManual           -  no `lwz r3,48(r3); blr` in the Direct3D range (the ring pointer is +48, as BeginTiling reads it): inlined
+D3DDevice_UnsetAll                    -  inlined in D3D_CDevice_Uninitialize (no 68-instruction copy between the table neighbours)

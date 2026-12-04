@@ -12,6 +12,8 @@ namespace rex::system::waitreg {
 
 std::atomic<bool> g_on{false};
 std::atomic<bool> g_reads_on{false};
+// kanelynch-nx (2026-12-05): for an app linked against the runtime DLL, which exports functions but not g_on.
+void SetOn(bool on) { g_on.store(on, std::memory_order_relaxed); }
 
 namespace {
 

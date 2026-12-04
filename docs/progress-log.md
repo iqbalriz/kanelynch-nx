@@ -16,3 +16,11 @@ One line per step, newest last. Times are local (the PC's clock).
 - 2026-12-05 00:xx: Glacier's stack-copying coroutines on host fibers (`src/kanelynch_coroutines.cpp`, a
   `ppc_longjmp` hook in the pch template: handoff 2; guest_fibers.cpp's physical-heap reads: handoff 3). PC run
   `coro5`: **gameplay** in the first mission, 300 s, no crash.
+- 2026-12-05 01:xx: Renut's hooks remapped to Kane & Lynch's D3D (311 registered), the device layout zones applied,
+  the hook argument registers checked (280 as the signature, the rest by hand); first Renut boots: title screen
+  and a stop after START (`hang1`-`hang6`, wait dump and host stacks).
+- 2026-12-05 02:xx: the stop traced to the loading movie's audio decode failing, also on the emulated GPU: a second
+  post_codegen run over a processed tree (stale leaf dead-store decisions). Fresh codegen + one post_codegen: fixed
+  (`emu10`). Then guest physical memory ran out under Renut at the first mission (`renut2`): record heap 64 -> 16 MB;
+  `renut4`: **Renut on Vulkan into the first mission**, 150 s; most gameplay draws still lack a host shader.
+

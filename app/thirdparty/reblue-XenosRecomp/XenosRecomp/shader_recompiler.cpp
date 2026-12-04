@@ -445,6 +445,17 @@ static constexpr std::pair<DeclUsage, size_t> INTERPOLATORS[] =
 #ifdef RENUT_INTERPOLATOR_POSITION1  // renut-ultimate: opt-in (every shader declares every interpolator)
     { DeclUsage::Position, 1 },
 #endif
+    // kanelynch-nx (2026-12-05): one Kane & Lynch vertex shader writes oColor2-4 and its pixel shader reads iColor2-4
+    // (the PC build's DXC errors: "use of undeclared identifier"). Last, so every interpolator before it keeps its
+    // location. On in this port (RENUT_INTERPOLATOR_COLOR2_4=0 to leave them out).
+#ifndef RENUT_INTERPOLATOR_COLOR2_4
+#define RENUT_INTERPOLATOR_COLOR2_4 1
+#endif
+#if RENUT_INTERPOLATOR_COLOR2_4
+    { DeclUsage::Color, 2 },
+    { DeclUsage::Color, 3 },
+    { DeclUsage::Color, 4 },
+#endif
 #endif
 };
 

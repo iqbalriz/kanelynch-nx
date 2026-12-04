@@ -13,6 +13,9 @@
 #include <cstdlib>
 #include <string>
 #include <thread>
+#include <vector>
+
+#include <rex/system/wait_registry.h>
 
 #include "profiler/profiler.h"
 #include "renut_engine/display_sync.h"
@@ -170,3 +173,39 @@ std::atomic<uint64_t> g_banjo_game_frames{0};
 // renut_engine/cvar_menu.cpp's toml writer (N&B's in-game settings menu, not built): the keyboard controls dialog
 // calls it after a rebind. Not written here: the toml a test or the user wrote stays as it is.
 void RenutSaveConfig() {}
+
+// kanelynch-nx (2026-12-05, the hang after START with Renut's renderer): the guest threads blocked in a wait, every N
+// seconds, as "[waits]" lines: the object (handle, type), how long, whether it was set since the wait began, and the
+// guest callers (rex/system/wait_registry.h, blur-nx's registry, which only the Switch stall watchdog turns on). PC and
+// Switch; a diagnostic: it changes nothing the game does. 0: off.
+REXCVAR_DEFINE_INT32(kanelynch_wait_dump_s, 0, "Kane & Lynch/Diagnostics",
+                     "Every N seconds, log the guest threads blocked in a wait (object, time, guest callers); 0 = off")
+    .range(0, 600)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
+namespace kanelynch {
+void StartWaitDump() {
+  const int every = REXCVAR_GET(kanelynch_wait_dump_s);
+  if (every <= 0)
+    return;
+  rex::system::waitreg::SetOn(true);
+  std::thread([every] {
+    std::vector<rex::system::waitreg::WaitView> waits(256);
+    for (;;) {
+      std::this_thread::sleep_for(std::chrono::seconds(every));
+      const size_t n = rex::system::waitreg::CopyWaits(waits.data(), waits.size());
+      const uint64_t now = rex::system::waitreg::NowNs();
+      REXLOG_INFO("[waits] {} guest threads blocked", n);
+      for (size_t i = 0; i < n; ++i) {
+        const auto& w = waits[i];
+        const auto sig = rex::system::waitreg::FindSignal(w.handle);
+        REXLOG_INFO("[waits]   handle {:08X} type {} x{} kind {} timeout {} ms, for {:.1f} s; set since: {} "
+                    "(sets {}, resets {}); guest {:08X} {:08X} {:08X} {:08X} {:08X}",
+                    w.handle, w.object_type, w.count, w.kind, w.timeout_ms, double(now - w.since_ns) / 1e9,
+                    sig.seen && sig.last_set_ns > w.since_ns ? "yes" : "no", sig.sets, sig.resets, w.guest[0],
+                    w.guest[1], w.guest[2], w.guest[3], w.guest[4]);
+      }
+    }
+  }).detach();
+}
+}  // namespace kanelynch

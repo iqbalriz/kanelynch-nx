@@ -80,6 +80,8 @@ void RexSwitchApmApply(void);
 
 extern "C" const char* RexAppBuildStamp(void);  // port 193 (TFU-nx's): src/build_stamp.cpp
 
+namespace kanelynch { void StartWaitDump(); }  // kanelynch_keys.cpp
+
 class RenutApp : public rex::ReXApp {
 public:
     RenutApp(rex::ui::WindowedAppContext& ctx, std::string_view name, rex::PPCImageInfo info)
@@ -274,6 +276,7 @@ public:
         banjo::pc_profiler::Start();
         // Switch: per-thread CPU accounting, the optional sampler and the stall watchdog.
         banjo::profiler::Start();
+        kanelynch::StartWaitDump();  // kanelynch-nx: kanelynch_wait_dump_s (kanelynch_keys.cpp), off by default
         // PNG captures of the game image for testing (nfsmw_captura_cada_s = N seconds; 0 = off). Taken from
         // the presenter, so no overlay or window can cover them.
 #if BANJO_RENUT_RENDERER

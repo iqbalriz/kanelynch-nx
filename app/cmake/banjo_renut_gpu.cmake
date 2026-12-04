@@ -177,9 +177,10 @@ target_link_libraries(renut PRIVATE banjo_renut_gpu)
 target_compile_definitions(renut PRIVATE BANJO_RENUT_RENDERER=1)
 # katamari-nx (2026-10-30): Renut's hooks at Beautiful Katamari's functions (tools/renut_hook_remap_katamari.py,
 # docs/katamari-notes.md) are registered in this build; OFF compiles them unregistered (banjo_renut_select.h).
-# kanelynch-nx (2026-12-04): OFF until the hooks are remapped to Kane & Lynch's Direct3D (XDK 2.0.6132, D3D9LTCG;
-# docs/kanelynch-notes.md, "Renderer"): Katamari's addresses are other functions in this game.
-option(KATAMARI_RENUT_HOOKS "Register Renut's hooks at Beautiful Katamari's functions" OFF)
+# kanelynch-nx (2026-12-05): the hooks now sit at Kane & Lynch's Direct3D (XDK 2.0.6132, D3D9LTCG;
+# tools/renut_hook_remap_kanelynch.py, docs/kanelynch-notes.md "Renut at Kane & Lynch's Direct3D"); the option keeps
+# the base's name (banjo_renut_select.h reads it). ON: registered. OFF: compiled, unregistered (the emulated GPU only).
+option(KATAMARI_RENUT_HOOKS "Register Renut's hooks at this game's Direct3D functions" ON)
 if(KATAMARI_RENUT_HOOKS)
     target_compile_definitions(banjo_renut_gpu PRIVATE KATAMARI_RENUT_HOOKS=1)
     target_compile_definitions(renut PRIVATE KATAMARI_RENUT_HOOKS=1)

@@ -4,11 +4,13 @@
 # (the generated functions are sub_XXXXXXXX in the PDB) and renut.exe's load address, then stops the process.
 #   powershell -File tools\hang_dump.ps1 -Seconds 330 -Name hang1 [-Gap 25] [-Extra "--input_script=..."] [-Visible]
 param([int]$Seconds = 300, [string]$Name = "hang", [int]$Every = 15, [int]$Gap = 25, [string]$Extra = "", [switch]$Visible,
-      [string]$Game = "D:/beautifulkatamari/game")
+      [string]$Game = "E:/Ports/Xbox Recomp/kanelynch/game", [string]$Update = "E:/Ports/Xbox Recomp/kanelynch/update",
+      [string]$Lldb = "C:\Program Files\LLVM\bin\lldb.exe")
+# kanelynch-nx (2026-12-05): this PC's game, title update (run_pc.ps1's -Update) and lldb (LLVM in Program Files).
 $root = Split-Path -Parent $PSScriptRoot
 $dir = Join-Path $root "app\out\pc"
 $exe = Join-Path $dir "renut.exe"
-$lldb = "D:\sonic transformed\_tools\llvm\bin\lldb.exe"
+$lldb = $Lldb
 $logs = Join-Path $root "out\pc_runs\$Name"
 New-Item -ItemType Directory -Force $logs | Out-Null
 $log = Join-Path $logs "$Name.log"
@@ -17,6 +19,7 @@ $min = if ($Visible) { "false" } else { "true" }
 $runArgs = @("--log_file=$log", "--audio_mute=true", "--window_start_minimized=$min", "--fullscreen=false",
           "--game_data_root=$Game", "--user_data_root=$root/out/pc_user",
           "--nfsmw_captura_cada_s=$Every", "--nfsmw_captura_max=60", "--log_file_writer=false") +
+        @(if ($Update) { "--update_data_root=$Update" }) +
         @($Extra -split ' ' | Where-Object { $_ })
 $runArgs = @($runArgs | ForEach-Object { if ($_ -match ' ' -and $_ -notmatch '^".*"$') { '"' + $_ + '"' } else { $_ } })
 $style = if ($Visible) { "Normal" } else { "Minimized" }
