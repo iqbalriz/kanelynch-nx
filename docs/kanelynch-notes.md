@@ -298,3 +298,17 @@ with no allocation failure, 30 fps, 60-84k draws per 10 s.
 `renut4`'s picture: the title screen is right; in the first mission the characters draw but the scene does not: 69-82k
 draws per 10 s are skipped with "no host shader" (the shader cache has the 328 containers of the data scan; 53 more were
 captured in the run and go into the next build).
+
+### Shaders (2026-12-05)
+
+- 54 vertex shaders read inputs with no row in RENUT_VERTEX_INPUT_LOCATIONS (DXC: "partial explicit stage input
+  location assignment"). A census of the 188 vertex containers in out/renut_shader_dump: COLOR0-7, BINORMAL0-1,
+  NORMAL0-1, TANGENT0-1, POSITION0-1, TEXCOORD0-3, BLENDWEIGHT0, BLENDINDICES0; never BLENDWEIGHT1-3, POSITION2-4 or
+  TEXCOORD4-10. `RENUT_VERTEX_INPUTS_KANELYNCH` (shader_common.h, on here): COLOR3-5 at 23-25 (halo3-nx's
+  BLENDWEIGHT1-3), COLOR6 / COLOR7 / BINORMAL1 at 29-31.
+- One vertex / pixel pair passes COLOR2-4 interpolators: `RENUT_INTERPOLATOR_COLOR2_4` (shader_recompiler.cpp, on
+  here), last in the list so the others keep their locations.
+- Build: 0 translator errors, 338 containers. `renut5` (150 s): no draw skipped for want of a host shader, nothing new
+  captured; the first mission's 135 s frame matches the emulated GPU's (`coro5`) at the same moment, the game's own blur
+  included. A pixel comparison (RenderDoc, the same frame on both renderers) is still to do.
+

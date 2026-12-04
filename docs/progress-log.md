@@ -23,4 +23,6 @@ One line per step, newest last. Times are local (the PC's clock).
   post_codegen run over a processed tree (stale leaf dead-store decisions). Fresh codegen + one post_codegen: fixed
   (`emu10`). Then guest physical memory ran out under Renut at the first mission (`renut2`): record heap 64 -> 16 MB;
   `renut4`: **Renut on Vulkan into the first mission**, 150 s; most gameplay draws still lack a host shader.
+- 2026-12-05 02:4x: shader translator: Kane & Lynch's vertex input rows and COLOR2-4 interpolators, every shader
+  translates; `renut5`: the first mission draws as on the emulated GPU. Commit 000b5913.
 
