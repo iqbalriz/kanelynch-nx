@@ -793,3 +793,13 @@ Possible saving: the resampler is more than half of it; its 4-8 channel path is 
 | the level load (9.98 MB) | 3,381 ms, longest read 1,040 ms | 2,536 ms, longest read 779 ms |
 
 Two runs of two builds (the change is in the code timed, and ms a MB of PCM is the figure compared); 30 fps held in both. Left: Opus decode itself (libopus 1.3, 29 ms a second).
+
+## The busy fight: what limits it (console_busy1, 2026-12-05 20:19-20:22, the user playing)
+
+The user's video (20:12) showed 14-25 fps in Chapter 1's junkyard fight after the helicopter, the overlay's busiest core at 90-100 % and the GPU at 35-60 % (CPU 1020 MHz, GPU 460.8 MHz). A profile of the same fight (out/console_prof_busy.toml: stack sampling, info log; the card toml restored after; the NRO of 28ca6d95):
+- 10 s windows of 23.6-26.4 fps with 290,000-400,000 draws (1,100-1,700 a frame); render thread 22-30 ms a frame, GPU 16-24 ms; 1 % lows 10-16 fps. Not the GPU.
+- The worst window (22 fps, CPU total 293 % of 400): Main XThread 80 %, the game's draw-submission thread XT@821E0F18 64 %, renut render 65 % (core 1), four XT@8218D210 workers 7 % each, XT@82321AD0 12 %, the audio library's XT@825AEFF8 / XT@825AF0C0 10 + 9 %, XT@82218968 6 %: cores 0-2 (every game thread's mask 0x7) about 280 % of 300 %; core 3 (the system's; renut stage and the audio output) 49 % idle.
+- During the hitches (frames over 45 ms): Main XThread 83 % busy, the render thread 59 %, XT@821E0F18 61 %; no wait on Swap's frames-ahead limit: the game thread itself is the limit.
+- Main XThread in the fight: 57 % machine copies, 39 % generated code (new functions this fight runs; 16 % in run 4's first minutes), 5 % host; flat (sub_8293BD98 6.8 %, sub_82303D00 4.7 %, then 3 % and less).
+- renut render: FastDrawLocked 17 %, WholeGeometryTry 7.6 %, PushFloatConstants 7.5 %, FillTextures 6.5 %, PagesClean 4.9 % (about 18 us a draw).
+Levers, all without a picture change: the copies from this profile (the generated 39 %); the idle half of core 3 for the audio threads (guest_thread_entry_cores) and the main thread above the workers' priority (switch_thread_priorities); the CPU clock (the user's sys-clk / Horizon OC: 1020 -> 1785 MHz); the render thread's per-draw cost (the base's code).
