@@ -25,7 +25,9 @@ $root = Split-Path -Parent $PSScriptRoot
 $drive = (Split-Path -Qualifier $root).TrimEnd(':')
 $free = (Get-PSDrive $drive).Free / 1GB
 if ($free -lt 2) { throw ("{0}: has {1:N1} GB free: not packaging (the request: stop and say so)" -f $drive, $free) }
-$b = Join-Path $root $Build
+# kanelynch-nx (2026-12-06): -Build may be an absolute folder (the PGO + LTO builds live outside this repository, whose
+# path has a space: docs/building.md).
+$b = if ([System.IO.Path]::IsPathRooted($Build)) { $Build } else { Join-Path $root $Build }
 $nro = Join-Path $b "renut.nro"
 $elf = Join-Path $b "renut"
 if (-not (Test-Path $nro)) { throw "no NRO at $nro" }
