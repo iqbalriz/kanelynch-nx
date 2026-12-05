@@ -568,3 +568,21 @@ only reads that memory (a write would have crashed on the 360), and every value 
 `readonly2` (the key on, 240 s): into the first mission, sound in all six channels every window, no new error.
 Console measurement next (the same NRO; the key's effect shows in the profile's "emulated read" count and the worker
 threads' samples).
+
+**On the console** (`console_run3`, the NRO with guest_readonly_as_readwrite on from the built-in defaults, the same
+toml and input script as `console_run2`, on the user's word; 10 minutes, handheld clocks). Against `console_run1`
+(the step-6 NRO without the key), 58 game windows each:
+
+| | console_run1 | console_run3 |
+| --- | --- | --- |
+| emulated reads a second (mean / max) | 75,816 / 114,903 | **0 / 0** |
+| CPU total, mean of the 4 cores' 400 % | 224 % | **155 %** |
+| fps, mean / lowest window (game windows) | 29.29 / 11.2 | 30.54 / 26.1 |
+| the mission's heavy stretch (140,000-170,000 draws per 10 s) | 26.6-28.8 fps, render thread 13-16 ms | **29.3-30.0 fps**, render thread 11-13 ms |
+| audio worker threads XT@825AF0C0 / 825AEFF8, samples | 6,421 / 6,261 | 1,384 / 2,017 |
+| XMA decoder thread, samples | 3,967 (52 % in the fault path) | below the busy list |
+
+Not an in-run A/B (two runs, the game's paths differ a little): the drop to 0 emulated reads and the freed 0.7 of a
+core are direct; the fps figures are the runs' own. The heavy stretch is now GPU-bound only (GPU 22-28 ms a frame,
+render thread 11-13 ms). The picture and sound need no comparison: the change leaves every value the game reads the
+same.
