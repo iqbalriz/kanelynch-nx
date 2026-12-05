@@ -1,3 +1,13 @@
 
-**Console decode cost (console_opcm1, 2026-12-05 19:42-19:50; out/console_runs/console_opcm1).** The NRO with a new opus_pcm_log line every 10 s over all .opcm reads (a handle the game keeps open never prints its own); the card toml with log_level info and opus_pcm_log (restored after). Menu, Chapter 1 load, its opening cutscene, about 1.5 min of gameplay with gunfire. Over the 213 s from the cutscene on (20 windows): 418 KB/s of PCM made (the 4-channel music and the ambiences, dialogue), 76.9 ms a second in the reads (7.7 % of one core): Opus decode 28.7 ms, resampling 40.7 ms, the rest 7.5 ms; the 10 s windows 6.2-11.2 %; the longest read 115.6 ms. The level load: 9.98 MB made in 3.4 s (the longest read 1.04 s, inside the loading screen). The reads run on the game's streaming thread, not the render one: 29.2-30.0 fps in every window, as before. No [opcm] error.
-Possible saving: the resampler is more than half of it; its 4-8 channel path is the generic loop (per tap, per channel); a 4-channel path shaped like the stereo one should take most of the 40 ms a second off.
+**The resampler made per channel count (console_opcm2, 2026-12-05 20:00-20:07).** ResampleFrames<CH> (1, 2, 4, 6, 8): the channel count known to the compiler (the 4-channel music had the generic loop) and two output frames side by side; the same products added in the same order, so the samples are the same: a PC test of the old loop against the new (5 ratios incl. 147/320, 1-8 channels, the edges; -O0, -O2, -O3 -ffp-contract=fast) gave 2,197,516 samples, none different. The same route on the console (menu, Chapter 1, its cutscene, gameplay), the same toml; from the cutscene on:
+
+| | console_opcm1 (before) | console_opcm2 (after) |
+|---|---|---|
+| PCM made | 418 KB/s | 411 KB/s |
+| in the reads, a second | 76.9 ms (7.7 % of a core) | 56.1 ms (5.6 %) |
+| decode | 28.7 ms | 29.4 ms |
+| resample | 40.7 ms (99.8 ms a MB) | 19.8 ms (49.2 ms a MB) |
+| longest read in play | 115.6 ms | 81.8 ms |
+| the level load (9.98 MB) | 3,381 ms, longest read 1,040 ms | 2,536 ms, longest read 779 ms |
+
+Two runs of two builds (the change is in the code timed, and ms a MB of PCM is the figure compared); 30 fps held in both. Left: Opus decode itself (libopus 1.3, 29 ms a second).

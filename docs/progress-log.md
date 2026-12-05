@@ -1,1 +1,1 @@
-- 2026-12-05 19:5x: console_opcm1: the Opus sound costs 7.7 % of one core on the streaming thread in gameplay (decode 2.9 %, resample 4.1 %), 30 fps held; the longest read 116 ms (1.04 s inside the level load). opus_pcm_log now also prints every 10 s.
+- 2026-12-05 20:1x: the resampler per channel count (bit-identical, PC test): console_opcm2: resampling 40.7 -> 19.8 ms a second (99.8 -> 49.2 ms a MB), the Opus reads 7.7 -> 5.6 % of a core; the level load's sound 3.4 -> 2.5 s.

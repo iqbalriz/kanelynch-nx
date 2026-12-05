@@ -144,6 +144,62 @@ struct Filter {
   std::vector<float> h;  // L x kTaps
 };
 
+// kanelynch-nx: the resampler's inner loop for CH channels (1, 2, 4, 6, 8), the channel count known to the compiler
+// (the 4-8 channel music took a generic per-tap, per-channel loop: more than half the console's Opus cost). Two
+// output frames are made side by side (two independent sums: the mono sum is one chain of 64 dependent adds).
+// Every sum is the same products added in the same order as before, so the samples are bit for bit the same.
+// Frames whose taps reach outside the decoded samples go to `edge(f, out)`.
+template <int CH, typename Edge>
+void ResampleFrames(const Filter& filt, const float* buf, int64_t have, int64_t base, uint64_t f0, uint64_t f1,
+                    int16_t* out, Edge edge) {
+  auto to16 = [](float v) -> int16_t {
+    const float s = v * 32768.0f;
+    return int16_t(std::lrint(std::clamp(s, -32768.0f, 32767.0f)));
+  };
+  // Frame f's coefficients and first input sample (relative to buf), and whether all its taps lie in buf.
+  auto place = [&](uint64_t f, const float** h, int64_t* k0) {
+    const uint64_t q = f * filt.M;
+    *h = filt.h.data() + size_t(q % filt.L) * kTaps;
+    *k0 = int64_t(q / filt.L) - kHalf + 1 + base;
+    return *k0 >= 0 && *k0 + kTaps <= have;
+  };
+  uint64_t f = f0;
+  while (f < f1) {
+    const float* ha;
+    int64_t ka;
+    if (!place(f, &ha, &ka)) {
+      edge(f, out);
+      out += CH;
+      ++f;
+      continue;
+    }
+    const float* hb;
+    int64_t kb;
+    if (f + 1 < f1 && place(f + 1, &hb, &kb)) {
+      const float* xa = buf + size_t(ka) * CH;
+      const float* xb = buf + size_t(kb) * CH;
+      float a[CH] = {}, b[CH] = {};
+      for (int t = 0; t < kTaps; ++t)
+        for (int c = 0; c < CH; ++c) {
+          a[c] += ha[t] * xa[t * CH + c];
+          b[c] += hb[t] * xb[t * CH + c];
+        }
+      for (int c = 0; c < CH; ++c) out[c] = to16(a[c]);
+      for (int c = 0; c < CH; ++c) out[CH + c] = to16(b[c]);
+      out += 2 * CH;
+      f += 2;
+      continue;
+    }
+    const float* xa = buf + size_t(ka) * CH;
+    float a[CH] = {};
+    for (int t = 0; t < kTaps; ++t)
+      for (int c = 0; c < CH; ++c) a[c] += ha[t] * xa[t * CH + c];
+    for (int c = 0; c < CH; ++c) out[c] = to16(a[c]);
+    out += CH;
+    ++f;
+  }
+}
+
 double BesselI0(double x) {
   double sum = 1.0, term = 1.0;
   for (int k = 1; k < 64; ++k) {
@@ -357,32 +413,24 @@ class OpusPcmHandle final : public FileHandle {
       for (uint64_t f = f0; f < f1; ++f)
         for (int c = 0; c < ch; ++c) *out++ = to16(at(int64_t(f), c));
     } else {
-      float acc[8];
-      for (uint64_t f = f0; f < f1; ++f) {
+      // A frame whose taps reach outside what was decoded: the samples there count as 0.
+      auto edge = [&](uint64_t f, int16_t* o) {
+        float acc[8] = {};
         const uint64_t q = f * filt->M;
-        const int64_t i = int64_t(q / filt->L);
         const float* h = filt->h.data() + size_t(q % filt->L) * kTaps;
-        const int64_t j0 = i - kHalf + 1;
-        const int64_t k0 = j0 + pre - se.buf_d0;
-        std::fill(acc, acc + 8, 0.0f);
-        if (k0 >= 0 && k0 + kTaps <= have) {
-          const float* x = se.buf.data() + size_t(k0) * ch;
-          if (ch == 2) {
-            for (int t = 0; t < kTaps; ++t) {
-              acc[0] += h[t] * x[2 * t];
-              acc[1] += h[t] * x[2 * t + 1];
-            }
-          } else if (ch == 1) {
-            for (int t = 0; t < kTaps; ++t) acc[0] += h[t] * x[t];
-          } else {  // kanelynch-nx: 4-8 channels
-            for (int t = 0; t < kTaps; ++t)
-              for (int c = 0; c < ch; ++c) acc[c] += h[t] * x[size_t(t) * ch + c];
-          }
-        } else {
-          for (int t = 0; t < kTaps; ++t)
-            for (int c = 0; c < ch; ++c) acc[c] += h[t] * at(j0 + t, c);
-        }
-        for (int c = 0; c < ch; ++c) *out++ = to16(acc[c]);
+        const int64_t j0 = int64_t(q / filt->L) - kHalf + 1;
+        for (int t = 0; t < kTaps; ++t)
+          for (int c = 0; c < ch; ++c) acc[c] += h[t] * at(j0 + t, c);
+        for (int c = 0; c < ch; ++c) o[c] = to16(acc[c]);
+      };
+      const float* b = se.buf.data();
+      const int64_t base = pre - se.buf_d0;
+      switch (ch) {
+        case 1: ResampleFrames<1>(*filt, b, have, base, f0, f1, out, edge); break;
+        case 2: ResampleFrames<2>(*filt, b, have, base, f0, f1, out, edge); break;
+        case 4: ResampleFrames<4>(*filt, b, have, base, f0, f1, out, edge); break;
+        case 6: ResampleFrames<6>(*filt, b, have, base, f0, f1, out, edge); break;
+        default: ResampleFrames<8>(*filt, b, have, base, f0, f1, out, edge); break;
       }
     }
     resample_ns_ += NowNs() - t0;
