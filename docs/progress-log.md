@@ -66,3 +66,4 @@ One line per step, newest last. Times are local (the PC's clock).
 - Ryujinx: H.265 Attract01 (tools/hevc_movie.py and the installer page's) plays, 1,641 of 1,641 frames, software HEVC.
 - Installer: game.json "movies" (fraction 0.35, gop 120), its text; the browser's re-encode checked (PSNR 43.1 dB).
 - One Ryujinx boot abort (sub_821652F8's virtual call), not repeated: recorded.
+- rc3 packaged (builds/2026-12-06_0154_rc3): rc2's PGO profile, the movie hook, nxvideo; the installer's release 1.0.0-rc3.

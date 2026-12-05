@@ -1023,3 +1023,10 @@ Decisions (made without asking, under "work uninterrupted"):
 Seen once in Ryujinx (emu_hevc2, 2026-12-06), before any movie: an abort at boot, an invalid indirect call from
 sub_821652F8 (a virtual call in a game thread's loop, guest LR 0x82165598). The same NRO ran the title screen in the
 runs before and after it; not seen on the console or the PC. Recorded, not chased.
+
+## rc3 (2026-12-06): the movies
+
+`..\builds\2026-12-06_0154_rc3`: the PGO + LTO NRO (E:\klpgo\use1, the same profile as rc2: the hook is new code, so
+it has no counts; the game code's profile still applies, no mismatch warnings) with the movie hook and nxvideo; 82.3 MB
+(rc2 + 2.5 MB). Ryujinx (emu_hevc_rel): the H.265 title movie, 791 frames in 30 s, no fault. The installer's release
+is now this NRO (1.0.0-rc3, sha256 a9c212de...). The console: not run yet (the user).
