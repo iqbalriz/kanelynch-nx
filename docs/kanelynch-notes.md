@@ -490,3 +490,24 @@ running on switch, and i think for now we make msaa 1/off and the rest is like t
   `emu_profile1`, which ended earlier in the mission). Its loop is byte loads, xors and byte stores (`lbzx` / `xor` /
   `stbx`, three calls, one indirect): a decrypt or decompress loop over streamed data, by its shape. A hand native
   needs a console profile first (the rules).
+
+## The console through sys-autopilot (2026-12-05)
+
+The console moved to another address on the network (tools/autopilot.py takes it from --host or KANELYNCH_CONSOLE). sys-botbase froze it when the user installed it, so the user asked for
+**sys-autopilot** (github.com/TooTallNate/sys-autopilot 1.6.0, TCP 4150) in its place; sys-ftpd-light is not running
+either. sys-autopilot needs no login on this network (`/status` and the MCP endpoint answer as they are).
+
+- **tools/autopilot.py**: its MCP tools called as plain JSON-RPC over HTTP (no Claude config change, no token). Only a
+  run's needs are offered: status, screenshot, taps / sequences / sticks, the card's listing, reading, hashing and
+  uploading. Writes are refused outside `/switch/kanelynch-nx`; nothing is deleted; the system tools (sleep, restart,
+  power off, uninstall, DNS, clock, theme, airplane mode, tokens) are not offered.
+- **Its quirks:** card paths are plain absolute paths (`/switch/...`, no `sdmc:`); a request must close its connection
+  (keep-alive requests were reset); `upload_file` takes base64 in the JSON body: autopilot.py streams it from disk 3 MB
+  at a time and checks every file's SHA-256 on the card (`hash_file`, "matched":true), three tries a file.
+- **There is no running-title query** (sys-botbase's `title`): the launch is checked on screenshots instead (the Home
+  tile's name before A, the game's own screens after).
+- **The game data on the card:** `/switch/kanelynch-nx/game_root` (the disc, 5.86 GB, 396 files) and `update_root`
+  (the title update), uploaded at ~1.9 MB/s over Wi-Fi with `putdir` (a file already there at its size is skipped, so
+  an interrupted upload resumes). The card had 18.7 GB free before.
+- **The launch:** no forwarder for this game, so hbmenu in full-memory mode (R held while a game tile starts: hbmenu
+  takes that title's place; the game itself does not run), then the NRO from its list.
