@@ -111,8 +111,71 @@ inline uint32_t LastUsed(const std::vector<uint64_t>& bits, uint32_t first, uint
   }
 }
 
+// kanelynch-nx (2026-12-05): the first / last free page in [first, last], or kNone (pages past the words are used).
+inline uint32_t FirstFree(const std::vector<uint64_t>& bits, uint32_t first, uint32_t last) {
+  if (first > last) {
+    return kNone;
+  }
+  size_t word = first >> 6;
+  const size_t last_word = last >> 6;
+  while (word < bits.size()) {
+    uint64_t w = ~bits[word];
+    if (word == (first >> 6)) {
+      w &= ~0ull << (first & 63);
+    }
+    if (word == last_word) {
+      const uint32_t hi = last & 63;
+      w &= hi == 63 ? ~0ull : ((1ull << (hi + 1)) - 1);
+    }
+    if (w) {
+      return uint32_t(word * 64 + uint32_t(std::countr_zero(w)));
+    }
+    if (word == last_word) {
+      return kNone;
+    }
+    ++word;
+  }
+  return kNone;
+}
+
+inline uint32_t LastFree(const std::vector<uint64_t>& bits, uint32_t first, uint32_t last) {
+  if (first > last) {
+    return kNone;
+  }
+  size_t word = last >> 6;
+  const size_t first_word = first >> 6;
+  if (word >= bits.size()) {
+    if (bits.empty() || first_word >= bits.size()) {
+      return kNone;
+    }
+    word = bits.size() - 1;
+    last = uint32_t(word * 64 + 63);
+  }
+  uint64_t w = ~bits[word];
+  const uint32_t hi = last & 63;
+  w &= hi == 63 ? ~0ull : ((1ull << (hi + 1)) - 1);
+  while (true) {
+    if (word == first_word) {
+      w &= ~0ull << (first & 63);
+    }
+    if (w) {
+      return uint32_t(word * 64 + 63 - uint32_t(std::countl_zero(w)));
+    }
+    if (word == first_word) {
+      return kNone;
+    }
+    --word;
+    w = ~bits[word];
+  }
+}
+
 // The base page of `count` free pages in [low, high] (the run inside it), on the scan's alignment `stride` (pages),
 // as BaseHeap::AllocRange's linear scan finds it, or kNone. low <= high, count >= 1, stride >= 1.
+// kanelynch-nx (2026-12-05): past a used run in one step. Kane & Lynch's small top-down physical allocations
+// (MmAllocatePhysicalMemoryEx, a few pages each) stepped `count` pages at a time down through the heap's used top: 8 %
+// of a console core in this search. A base whose range ends on a used page fails, so the candidate's range end moves
+// to the last free page at or below it (top down) or its base to the first free page at or above it (bottom up)
+// before the range is checked: the same bases are skipped as the scan skips, a word at a time.
 inline uint32_t FindFreeRun(const std::vector<uint64_t>& bits, uint32_t low, uint32_t high, uint32_t count,
                             uint32_t stride, bool top_down) {
   if (!count || !stride || high < low || uint64_t(count) > uint64_t(high) - low + 1) {
@@ -124,6 +187,19 @@ inline uint32_t FindFreeRun(const std::vector<uint64_t>& bits, uint32_t low, uin
     // highest base whose range ends before p.
     int64_t base = int64_t(max_base) - int64_t(max_base % stride);
     while (base >= int64_t(low)) {
+      // Every base whose range ends on a used page above the last free page f fails: on to the highest base whose
+      // range ends at or below f.
+      const uint32_t end = uint32_t(base) + count - 1;
+      const uint32_t f = LastFree(bits, low, end);
+      if (f == kNone || f < low + count - 1) {
+        return kNone;
+      }
+      if (f != end) {
+        int64_t lower = int64_t(f) - int64_t(count) + 1;
+        lower -= lower % stride;
+        base = lower;
+        continue;
+      }
       const uint32_t p = FirstUsed(bits, uint32_t(base), uint32_t(base) + count - 1);
       if (p == kNone) {
         return uint32_t(base);
@@ -144,6 +220,15 @@ inline uint32_t FindFreeRun(const std::vector<uint64_t>& bits, uint32_t low, uin
   // the range is the same answer sooner (every base up to it holds it).
   uint64_t base = low;
   while (base <= max_base) {
+    // Every base on a used page below the first free page f fails: on to the first aligned base at or above f.
+    const uint32_t f = FirstFree(bits, uint32_t(base), max_base);
+    if (f == kNone) {
+      return kNone;
+    }
+    if (f != base) {
+      base = (uint64_t(f) + stride - 1) / stride * stride;
+      continue;
+    }
     const uint32_t p = LastUsed(bits, uint32_t(base), uint32_t(base) + count - 1);
     if (p == kNone) {
       return uint32_t(base);

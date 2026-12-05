@@ -96,13 +96,15 @@ int main() {
     std::vector<uint64_t> bits((pages + 63) / 64, 0);
     if (pages & 63) bits.back() |= ~0ull << (pages & 63);  // as BaseHeap::RebuildUsedBits
     std::vector<std::pair<uint32_t, uint32_t>> regions;
-    for (int step = 0; step < 4000; ++step) {
+    for (int step = 0; step < 20000; ++step) {
       // A query, checked against the scan.
       const uint32_t low = rng() % pages;
       const uint32_t high = low + rng() % (pages - low);
       const uint32_t strides[] = {1, 2, 4, 16, 64, 256};
       const uint32_t stride = strides[rng() % 6];
-      const uint32_t count = 1 + rng() % std::min<uint32_t>(600, high - low + 1);
+      // kanelynch-nx (2026-12-05): every other query a small one (1-8 pages, as Kane & Lynch's physical allocations),
+      // which the used-run skips of FindFreeRun cross most.
+      const uint32_t count = 1 + rng() % std::min<uint32_t>((step & 1) ? 8 : 600, high - low + 1);
       const bool top_down = rng() & 1;
       const uint32_t want = Scan(t, low, high, count, stride, top_down);
       const uint32_t got = pb::FindFreeRun(bits, low, high, count, stride, top_down);

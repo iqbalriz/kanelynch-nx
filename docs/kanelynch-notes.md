@@ -586,3 +586,52 @@ Not an in-run A/B (two runs, the game's paths differ a little): the drop to 0 em
 core are direct; the fps figures are the runs' own. The heavy stretch is now GPU-bound only (GPU 22-28 ms a frame,
 render thread 11-13 ms). The picture and sound need no comparison: the change leaves every value the game reads the
 same.
+
+## After the read-only fix: the console profile's next items (2026-12-05)
+
+**The console GPU profile run did not happen.** out/console_gpu1.toml (renut_gpu_profile 10, the counters, the
+shader split, a frame diagnostic at 200 s) went to the card as kanelynch.toml; the Home menu showed the forwarder
+selected, but sys-autopilot's press of A failed ("input failed"), and a minute later another port session's game was
+on the console (its "Preparing shaders" screen). The console is shared: left alone until it is free again. The card's
+kanelynch.toml is the GPU profile toml now (harmless: diagnostics only).
+
+**The machine copies from the console profile** (console_run3, the NRO that wrote it; switch_hot_bulk.py --min-samples
+3 --merge): 353 functions added to localized_bulk.txt (among them sub_82303D00, 256 samples on the main thread, and
+the audio worker's sub_825C8AD8 family); left out: 93 small ones under 40 instructions and the ones the copy tool
+refuses. The emulator's 156 stay.
+
+**The heap's bit search (SDK, exact; handoff 10).** The game thread XT@82218D48 spent 60 % of its samples (8 % of a
+core, all through the mission) in BaseHeap::AllocRange: the game's sub_8268E508 makes small top-down physical
+allocations (MmAllocatePhysicalMemoryEx), and page_bits::FindFreeRun crossed the heap's used top `count` pages per
+step. FindFreeRun now moves past a used run in one step (LastFree / FirstFree over the 64-page words) before checking a
+range: the same bases in the same order, minus bases that hold a used page, so the same answer.
+tools/tests/heap_used_bitmap_test.cpp (now 140,000 searches, every other one 1-8 pages) PASS against the page-table
+scan; a 131,072-page heap with its top 90 % used, 2 pages top down: 228.5 us a search -> 0.94 us (PC).
+
+**Decision: no hand native for sub_8293BD98 for now.** It is 674 guest instructions (float compares, a byte mask
+written per element: not the small byte loop it looked like), already a machine copy, 6.7 % of the main thread; the
+heavy stretch is GPU-bound since the read-only fix (render thread 11-13 ms, GPU 22-28 ms), so a CPU saving there would
+not show in the frame rate. It comes back if a console profile shows the main thread as the limit.
+
+**The PC verify of the 509 copies (`verify_bulk3`, 420 s) failed two ways:**
+- no sound from the start ("SDL in 10 s: 0 frames with data"), and the game quit at the chapter-select's A (100 s;
+  at the shutdown the audio callback 825BA0C0 "did not return within 250 ms");
+- one difference: sub_82148A28 stored a NaN whose sign differed (copy 0xFF, original 0x7F at the float's top byte;
+  input f1 = -NaN), three passes in a row; the guard switched it off.
+
+**The bisection** (plain PC runs of 45-60 s with copies switched off by their own keys, `--banjo_cpu_native_sub_X=false`;
+audiobis1-6): the 37 new copies of the audio library's range off: sound; 18 of them off: none; then 10, 5, 2, 1:
+**sub_825AF8D0** alone (66 instructions; 7 console samples) brings the silence. It spins (db16cyc) on a 64-bit word until
+the word is 0 or the caller's, then stores 0 to it: a lock's release. Both its forms keep the loop's compiler barrier,
+so the read is not hoisted; the PC runs have the copy guard on (it runs a call in both forms and rolls one back),
+which a spin on another thread's word may not survive. Not proven either way; with 7 and 10 samples (sub_825AF798
+inlines it) the copies are not worth the risk: both are kept out for good ("# out:" lines of localized_bulk.txt), with
+sub_82148A28. 506 copies.
+
+**506 copies, checked** (a fresh codegen, one post_codegen, PC build):
+- `verify_bulk4` (tools/run_pc_verify.ps1, 420 s, the guard on every call): **506 of 506 reached, 165,418,827 calls
+  compared, 0 differences** (14 registers differing only in a NaN's sign, taken as the same; 221 differed once and not
+  when repeated: other threads' writes); r1 mirror, stack forwards (32.3 M), flush-mode flow: 0 differences. Sound in
+  every 10 s window; the game played into the first mission (its "Mission Failed" by the scripted stick at 406 s).
+- `poison3` (`--banjo_hot_poison_dead=true`, 300 s): 479 of 506 reached; sound throughout; the same errors as before
+  (three ResolvePath lines), none new.
