@@ -412,3 +412,25 @@ Spanish), switch_perf_count_calls false, the button maps.
 here; no downloads): uam from app/thirdparty/uam built with MSYS2's own gcc (`out/deko3d_tools/uam-msys`, copied with
 msys-2.0.dll to `uam-build/`; the MSVC target lacks pthread.h), and SPIRV-Cross as RenderDoc 1.46's
 `plugins/spirv/spirv-cross.exe` (vulkan-sdk-1.4.357.0) copied to `spirv-cross-build/`. Not in the repository.
+
+## The first emulator run (step 4, 2026-12-05): `emu_switch1`
+
+The Switch NRO (deko3d only, the built-in defaults, out/emu_tomls/emu_switch1.toml: captures every 15 s, the input
+script, snapshot verify, the layout guard, the audio census, info logging) in Ryujinx for 480 s. The game and the
+title update are directory junctions on the emulator SD (`switch/kanelynch-nx/game_root` and `update_root`, to
+E:\Ports\Xbox Recomp\kanelynch\game and ...\update): no 5.5 GB copy. Game data stays out of the repository.
+
+- **The update on the Switch:** rex_app.cpp reads `update_data_root` before the toml loads, so a toml key cannot set
+  it. OnConfigurePaths (app/src/renut_app.h) takes an `update_root` folder next to the NRO, as `game_root`.
+- **Boots to gameplay:** the logos, title, menus, the chapter 1 briefing, the intro cutscene and the first mission
+  (29 captures, out/emu_runs/emu_switch1). Three captures (135-166 s) are a white screen: the crash scene's scripted
+  white-out, which the PC shows too (`smaa1` at 75 and 105 s). By eye, the scenes match the PC's.
+- **SMAA:** "SMAA ... 297-301 frames" in every gameplay window.
+- **Snapshot verify:** 0 differ in every window but one: 220 of 85,594 draws, all at device +0x2FEB (the rebuilt
+  device 00, the device A4), right after the mission loaded; 0 in the next windows (the next rebase). That byte is
+  the fourth of InitializeApiState's word at +0x2FE8 (hooks/device.cpp: "three zero bytes; N&B leaves the fourth from
+  its stack"). No Renut code reads the word, so the picture cannot change; the verify's narrow compare is
+  conservative there. No guest code writes +12264..+12267 off a device register directly (the generated tree).
+- **Empty-path opens:** three NtCreateFile('') failures, the same three on the PC: the game's own.
+- **Emulator fps** are not measured or compared (the console decides). A RenderDoc pixel comparison needs the same
+  frame on both sides; not done yet (the runs do not reach the same frame).
