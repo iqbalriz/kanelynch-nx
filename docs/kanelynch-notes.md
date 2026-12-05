@@ -926,3 +926,29 @@ for this 30 fps game a threshold near 28 ms would act at the peaks.
 **Decision.** Pixel-identical stays the default: dynamic resolution off in handheld (and docked, as before). It is an
 option the player can turn on in the game menu (A+B+X+Y+L+R); it helps the GPU-bound peaks (2 of 18 windows), not the
 CPU-bound drops. The remaining lever for the drops is the CPU: the game's main and draw threads.
+
+
+## The web installer page (the request's step 10, second half; 2026-12-06)
+
+kanelynch-nx-installer (commit c70a397, not pushed): release 1.0.0-rc2 (tools/make_release.py: the rc2 NRO,
+kanelynch.toml = dist's renut_play.toml, manifest.json with the game's 394 files and the title update's default.xexp
+SHA-256 3b240b00... and its 2 other files).
+
+Decisions:
+- `"shaders": false`: the page makes no shaders; the NRO carries them (the measured rc2 NRO). The release-shaders
+  form (deko3d_glsl.bin from the player's files) would need the shader records of the game's files and a build never
+  run on the console; a later round if the NRO's size matters.
+- `achievements/.*` skipped: the PC build had written achievements/names.toml (port 553) into the game folder, and the
+  manifest would have asked every player's disc for it.
+- The icon: a plain text icon (the port has none; the cover art on the user's Home menu is their forwarder's), not the
+  game's art on a public page.
+- The page's texts follow game.json: no shader text, the re-encode note about the sound only.
+
+Checked: test/full_node.mjs on the disc image (Kane & Lynch - Dead Men (World) (En,Fr,De,Es,It).iso), the title update
+package (TU_19K61V0...) and the DLC package, --opus (ffmpeg's libopus): a 4.12 GB zip in 632 s; test/check_zip.py OK
+(400 entries, CRCs, the release files, the title update's 3 files, game_root's 394 files, the 64 .opcm: every byte
+outside the samples the original's; 3,042 -> 878 MB). Found and fixed on the way: the Node path's encoder made hybrid
+Opus frames (the page's WebCodecs path is CELT only), so the first zip's 64 .opcm all differed from the card's; after
+the fix all 64 are byte for byte the files the console played ("yes it works now"). check_zip.py read 4-8 channel
+streams wrongly (fixed). Handoff 11 section 4. The page loads in Chromium with no console error. Not run: the page's
+own build in a browser (WebCodecs) end to end.
