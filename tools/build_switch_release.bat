@@ -4,8 +4,11 @@ setlocal
 rem katamari-nx: the released NRO, in a build folder of its own (docs/building.md): LTO, the PGO profile in pgo/, no game
 rem shader inside (it reads deko3d_glsl.bin beside itself). tools\renut_release_shaders.py makes the files it builds with.
 rem Output: app\out\switch-pgo-use\renut.nro
-set "BUILD_DIR=%~dp0..\app\out\switch-pgo-use"
-set "CMAKE_EXTRA=-DBANJO_PGO=use -DBANJO_SWITCH_LTO=ON -DBANJO_RENUT_RELEASE_SHADERS=ON"
+rem kanelynch-nx (2026-12-06): BUILD_DIR (env) may name another folder, and CMAKE_EXTRA (env) adds options: this
+rem repository's path has a space and GCC's parallel LTO link needs a build folder without one (docs/building.md),
+rem e.g. set BUILD_DIR=E:\klpgo\rel1
+if "%BUILD_DIR%"=="" set "BUILD_DIR=%~dp0..\app\out\switch-pgo-use"
+set "CMAKE_EXTRA=-DBANJO_PGO=use -DBANJO_SWITCH_LTO=ON -DBANJO_RENUT_RELEASE_SHADERS=ON %CMAKE_EXTRA%"
 rem renut-ultimate (2026-11-11, port 78; sasrt-nx's idea 27, its -Final): the released NRO has no guard forms
 rem (SASRT_HOT_GUARD_FORMS OFF, held so in the folder's cache), unless GUARD_FORMS=ON is set (sasrt-nx's -GuardForms).
 if "%GUARD_FORMS%"=="" set "GUARD_FORMS=OFF"

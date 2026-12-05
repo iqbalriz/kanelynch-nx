@@ -817,3 +817,39 @@ rr6-nx, wwe2k14-nx and ds2-nx (public GitHub repositories; shallow clones read o
 - **Smaller, to check after:** wwe2k14-nx's latching of per-draw cvar statics (guard loads in PushSharedConstants: 38 of 48 samples), its swap_wait_late (the Swap waits only until the previous frame read its guest data), its run_early / run_emit / draw_merge render-thread shortcuts (verify-gated, no published gain); ds2-nx's kernel_critsec_spin 64 (-36 % critical-section waits; 0 here) and its critical-section inlining; hand natives for store-forwarding stalls (rr6-nx, a method).
 
 **PulseEvent as on the 360 (console_busy3, 21:0x, the same NRO and fight, the user playing).** The fight's hitch stacks (console_busy1) had 16.3 % of the main thread in NtPulseEvent: the base's old pulse is Set, MaybeYield, Sleep(10 us), Reset (9.7 % yielding, 5.7 % asleep), about 200 pulses a second. thread_event_pulse_exact (port 404, off by default; step 7 had left it off on the census alone): Ryujinx emu_pulse1 420 s into the mission, the usual 3 ResolvePath errors only; console_busy3: NtPulseEvent 16.3 % -> 1.1 % of the main thread, but its waits in NtWaitForSingleObjectEx 10.3 % -> 13.8 % (XObject::Wait 10.4 -> 20.4 %); 11 busy windows 27.0 fps (busy1 27.2, busy2 26.5), 1 % lows median 13.7; audio 2 gaps as before; nothing stuck. So the pulse's time was waiting in disguise: the main thread waits on the thread it pulses, and the limit is the draw chain (the game's draw thread XT@821E0F18 and renut render). **Adopted** in app/kanelynch_switch_defaults.toml: the 360's semantics, no sleep, no lost wake-up (the old pulse can lose one: port 404). Next: PGO + LTO (the renderer and the capture are in its profile), the user's choice of order ("Small fixes, then PGO").
+
+
+## PGO + LTO (the request's step 9, 2026-12-05/06; the user: "Small fixes, then PGO")
+
+**Training.** The instrumented NRO (`-DBANJO_PGO=generate -DBANJO_SWITCH_LTO=ON`, the copies in place, the defaults with
+thread_event_pulse_exact; build folder E:\klpgo\gen1 and profile folder E:/klpgo/pgo-inplace, both without spaces:
+GCC's parallel LTO link writes the build folder unquoted into a makefile, and this repository's path has one; about 30
+min to build, 108.8 MB). The user played one session on the console, the junkyard fight included, with the normal card
+toml; it wrote pgo/banjo_pgo_1.stream (8.9 MB). sys-autopilot's read_file returns text only (bytes that are not UTF-8
+come back as '?'), so the user copied the stream to the PC (sha256 51d6c2ec... matched the card's). tools/pgo_merge.py
+with --gen-build: 595 .gcda files (pgo-inplace/, kept in the repository; 9.8 MB). The optimised build
+(`-DBANJO_PGO=use -DBANJO_SWITCH_LTO=ON`, E:\klpgo\use1, the game shaders still inside for the A/B): 79.7 MB (the
+everyday NRO 73.6 MB); no profile mismatch in its log (4 LTO notes on two Vulkan header copies' enums, not the profile).
+
+**The fight (console_pgo1, 2026-12-06 00:0x, the user playing the same junkyard fight; the toml of console_busy3, so
+the NRO is the only difference).** Busy windows = 10 s windows of 200,000 draws or more (out/console_runs, one parser
+over all four runs):
+
+| Run | NRO | busy windows | fps | draws a frame | render thread ms a frame | GPU ms a frame | 1 % low median | slowest window |
+|---|---|---|---|---|---|---|---|---|
+| busy1 | everyday (28ca6d95) | 9 | 27.21 | 1,065 | 22.0 | 20.2 | 16.3 | 23.6 |
+| busy2 | same, thread layout | 15 | 26.45 | 1,038 | 22.9 | 21.7 | 15.2 | 22.2 |
+| busy3 | same, exact PulseEvent | 11 | 26.96 | 1,053 | 22.2 | 20.2 | 14.7 | 23.9 |
+| **pgo1** | **PGO + LTO** | 18 | **28.35** | 1,100 | **15.4** | 22.0 | **18.7** | **26.1** |
+
+The render thread's time a frame fell by 31 % (22.2 -> 15.4 ms) with more draws a frame; fps +5 % against busy3, the
+1 % lows +27 %, the slowest window 23.9 -> 26.1 fps. Core 3 idle 41-43 % (busy3 46-49 %). Errors as before (the 3
+ResolvePath lines), no audio gap in the log, nothing stuck. Exact: compiler work only, -ffp-contract=off at the link,
+-fno-math-errno as before. (The 1 % low medians here come from this parser; the earlier sections' 16.2 / 13.7 paired
+the windows slightly differently.) The instrumented session's exit wrote rex_crash.log "exit() outside an orderly
+shutdown" at HOME, X, A (the instrumented NRO's last dump; the optimised NRO's run wrote none).
+
+**Adopted.** The release is built with this profile: `set BUILD_DIR=E:\klpgo\rel1` and tools\build_switch_release.bat
+(it now takes BUILD_DIR and CMAKE_EXTRA from the environment; add `-DBANJO_PGO_DIR_IN_PLACE=E:/klpgo/pgo-inplace`, a
+copy of pgo-inplace/ without a space, if the path with the space gives trouble). Train again after a change to the draw
+path or the copies (docs/building.md).
