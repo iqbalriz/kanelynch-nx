@@ -544,3 +544,27 @@ the heavy stretch (20-30 ms of a 33 ms frame), the render thread second.
 - **Next: the census.** `switch_read_fault_census` (new, off by default; exception_handler_switch.cpp and
   switch_perf.cpp): per 10 s the profile names the most-read guest pages, the reading code, and how many reads
   unwatched their page. Built into the NRO; a console run on the user's word.
+
+## The emulated reads: the game's read-only data (2026-12-05)
+
+**The census** (`console_run2`, the census NRO, `switch_read_fault_census = true`, on the user's word; 10 minutes):
+up to 156,714 emulated reads in 10 s, **0 of them unwatched their page**: the hot-read unwatch never takes. The pages:
+guest A4127000-A4C26000 and the same physical pages through the 0x1_0000_0000 view (physical 0x04129000-0x04C26000).
+The reading code (addr2line on app/out/switch/renut): the game's sub_825C8AD8 (two load sites, 15.1 M reads each over
+the run; at 0x825Cxxxx in the XDK audio library, with sub_825B4998 and sub_825B6CA0 also reading), and the SDK's XMA
+decoder (memcpy, BitStream::Peek, XmaContext::Decode, XmaContext::GetPacketInfo).
+
+**The cause** (PC `readonly1`, a diagnostic log of the game's read-only requests in xboxkrnl_memory.cpp): two calls
+only, both `MmSetAddressProtect(..., PAGE_READONLY)` from the game at lr 82219524: A3FE0000 size 0xEC8C00 (14.8 MB,
+covering every page of the census) and A63C0000 size 0x33FC00 (3.3 MB). The game loads that data (its sound data, by
+who reads it) and marks it read-only. On the PC that costs nothing; on the Switch the guest window has no page
+permissions, so a read-only page is unmapped and every read of it is a fault, emulated through the shadow. The unwatch
+hook cannot lift a protection the game asked for.
+
+**The fix: `guest_readonly_as_readwrite`** (SDK, xboxkrnl_memory.cpp; off by default, on in
+app/kanelynch_switch_defaults.toml): MmSetAddressProtect's read-only requests leave the pages readable and writable;
+the ranges are remembered and MmQueryAddressProtect answers with the protection the game asked for. Exact: the game
+only reads that memory (a write would have crashed on the 360), and every value it reads is the same. PC
+`readonly2` (the key on, 240 s): into the first mission, sound in all six channels every window, no new error.
+Console measurement next (the same NRO; the key's effect shows in the profile's "emulated read" count and the worker
+threads' samples).

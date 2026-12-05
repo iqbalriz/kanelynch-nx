@@ -47,3 +47,9 @@ switch_software_keyboard = true
 # No forwarder yet: under a forwarder's id the NRO writes sdmc:/atmosphere/contents/<id>/exefs/main.npdm, outside
 # sdmc:/switch/kanelynch-nx. Empty: never. (Katamari's was 0100080021954000.)
 banjo_forwarder_program_id = ""
+
+# kanelynch-nx (2026-12-05): the game marks 18 MB of loaded data read-only (MmSetAddressProtect at A3FE0000 and
+# A63C0000); on the Switch a read-only page is unmapped, so every read of it went through the fault handler: ~95,000
+# a second from its audio mixer and the XMA decoder (docs/kanelynch-notes.md). Exact: the pages stay readable and
+# writable, MmQueryAddressProtect still answers read-only.
+guest_readonly_as_readwrite = true

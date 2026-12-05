@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <mutex>
 #include <vector>
 
 #include <rex/assert.h>
@@ -40,7 +41,18 @@ REXCVAR_DEFINE_BOOL(physical_alloc_widen_fallback, false, "Kernel",
                     "caller). false: 0, as before")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+// kanelynch-nx (2026-12-05): exact (the game reads what it reads; MmQueryAddressProtect answers as asked).
+REXCVAR_DEFINE_BOOL(guest_readonly_as_readwrite, false, "Kernel",
+                    "kanelynch-nx: MmSetAddressProtect's read-only requests leave the pages readable and writable; "
+                    "MmQueryAddressProtect still answers read-only for them. On the Switch a read-only guest page is "
+                    "unmapped (the guest window has no page permissions), so every read of it goes through the fault "
+                    "handler: Kane & Lynch marks 18 MB of loaded data read-only and its audio mixer and the XMA "
+                    "decoder read it ~95,000 times a second. A game that writes to memory it made read-only would "
+                    "have crashed on the 360. false: the protection as asked")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
 namespace rex::kernel::xboxkrnl {
+void NoteReadOnlyRequest(const char* how, uint32_t address, uint32_t size, uint32_t protect_bits);  // kanelynch-nx
 using namespace rex::system;
 
 uint32_t ToXdkProtectFlags(uint32_t protect) {
@@ -261,6 +273,8 @@ u32 NtProtectVirtualMemory_entry(mapped_u32 base_addr_ptr, mapped_u32 region_siz
   uint32_t adjusted_base = *base_addr_ptr - (*base_addr_ptr % heap->page_size());
   uint32_t adjusted_size = rex::round_up(*region_size_ptr, heap->page_size());
   uint32_t protect = FromXdkProtectFlags(protect_bits);
+  if (!(protect & memory::kMemoryProtectWrite))
+    NoteReadOnlyRequest("NtProtectVirtualMemory", adjusted_base, adjusted_size, protect_bits);
 
   uint32_t tmp_old_protect = 0;
 
@@ -443,6 +457,17 @@ void LogPhysicalHeapState(memory::BaseHeap* phys, uint32_t phys_low, uint32_t ph
 }
 }  // namespace
 
+// kanelynch-nx (2026-12-05): a diagnostic: the game's requests for read-only memory, the first 48 (warning level).
+// On the Switch a read-only guest page is unmapped (no page permissions on the guest window), so every read of it goes
+// through the fault handler (Kane & Lynch's console profile: ~95,000 a second, in its audio buffers).
+void NoteReadOnlyRequest(const char* how, uint32_t address, uint32_t size, uint32_t protect_bits) {
+  static std::atomic<int> logged{0};
+  if (logged.fetch_add(1, std::memory_order_relaxed) >= 48) return;
+  uint32_t guest_lr = 0;
+  if (auto* ts = rex::runtime::ThreadState::Get(); ts && ts->context()) guest_lr = uint32_t(ts->context()->lr);
+  REXKRNL_WARN("[readonly] {}: {:08X} size {:#x} protect {:#x} (lr {:08X})", how, address, size, protect_bits, guest_lr);
+}
+
 u32 MmAllocatePhysicalMemoryEx_entry(u32 flags, u32 region_size, u32 protect_bits,
                                      u32 min_addr_range, u32 max_addr_range, u32 alignment) {
   REXKRNL_IMPORT_TRACE("MmAllocatePhysicalMemoryEx",
@@ -450,6 +475,8 @@ u32 MmAllocatePhysicalMemoryEx_entry(u32 flags, u32 region_size, u32 protect_bit
                        (uint32_t)flags, (uint32_t)region_size, (uint32_t)protect_bits,
                        (uint32_t)min_addr_range, (uint32_t)max_addr_range, (uint32_t)alignment);
 
+  if ((protect_bits & X_PAGE_READONLY) && !(protect_bits & X_PAGE_READWRITE))
+    NoteReadOnlyRequest("MmAllocatePhysicalMemoryEx", 0, region_size, protect_bits);
   // Check protection bits.
   if (!(protect_bits & (X_PAGE_READONLY | X_PAGE_READWRITE))) {
     REXKRNL_ERROR("MmAllocatePhysicalMemoryEx: bad protection bits");
@@ -558,7 +585,21 @@ void MmFreePhysicalMemory_entry(u32 type, u32 base_address) {
   heap->Release(base_address);
 }
 
+namespace {
+// kanelynch-nx (2026-12-05): guest_readonly_as_readwrite's ranges, with the protection the game asked for.
+struct AskedProtect {
+  uint32_t base, size, protect_bits;
+};
+std::mutex g_asked_mutex;
+std::vector<AskedProtect> g_asked_readonly;
+}  // namespace
+
 u32 MmQueryAddressProtect_entry(u32 base_address) {
+  if (REXCVAR_GET(guest_readonly_as_readwrite)) {
+    std::lock_guard<std::mutex> lock(g_asked_mutex);
+    for (auto it = g_asked_readonly.rbegin(); it != g_asked_readonly.rend(); ++it)
+      if (base_address - it->base < it->size) return it->protect_bits;
+  }
   auto heap = REX_KERNEL_MEMORY()->LookupHeap(base_address);
   uint32_t access;
   if (!heap->QueryProtect(base_address, &access)) {
@@ -570,6 +611,8 @@ u32 MmQueryAddressProtect_entry(u32 base_address) {
 }
 
 void MmSetAddressProtect_entry(mapped_void base_address, u32 region_size, u32 protect_bits) {
+  if ((protect_bits & (X_PAGE_READONLY | X_PAGE_EXECUTE_READ)) != 0)
+    NoteReadOnlyRequest("MmSetAddressProtect", base_address.guest_address(), region_size, protect_bits);
   constexpr uint32_t required_protect_bits = X_PAGE_NOACCESS | X_PAGE_READONLY | X_PAGE_READWRITE |
                                              X_PAGE_EXECUTE_READ | X_PAGE_EXECUTE_READWRITE;
 
@@ -585,6 +628,18 @@ void MmSetAddressProtect_entry(mapped_void base_address, u32 region_size, u32 pr
   }
   if (heap->heap_type() == memory::HeapType::kGuestXex) {
     return;
+  }
+  if (REXCVAR_GET(guest_readonly_as_readwrite)) {  // kanelynch-nx (2026-12-05)
+    const uint32_t base = base_address.guest_address();
+    std::lock_guard<std::mutex> lock(g_asked_mutex);
+    // A later request for the same range replaces the earlier one.
+    g_asked_readonly.erase(std::remove_if(g_asked_readonly.begin(), g_asked_readonly.end(),
+                                          [&](const AskedProtect& a) { return a.base == base && a.size == region_size; }),
+                           g_asked_readonly.end());
+    if (!(protect & memory::kMemoryProtectWrite) && (protect & memory::kMemoryProtectRead)) {
+      g_asked_readonly.push_back({base, uint32_t(region_size), uint32_t(protect_bits)});
+      protect |= memory::kMemoryProtectWrite;
+    }
   }
 
   heap->Protect(base_address.guest_address(), region_size, protect);
