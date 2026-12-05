@@ -867,3 +867,37 @@ Decision: the game shaders stay inside the NRO, as in rc1 and the measured NRO (
 release-shaders form needs deko3d_glsl.bin made from the player's files (tools/make_release.py, the installer page,
 not done) and would be a build never run on the console. The NRO is already on the card (since console_pgo1), with the
 user's own toml.
+
+
+## Dynamic resolution: fnxf_xiii-2's, read (2026-12-06, the user's question)
+
+**Where the fight's time goes after PGO (console_pgo1, per 10 s window).** Most busy windows have the GPU at 14-23 ms a
+frame (the 33.3 ms budget) and still drop below 30 fps (26.35 fps at 18.65 ms): the CPU (the game's main and draw
+threads). Two windows at the fight's peak had the GPU at 31.6 / 31.8 ms mean, 99th percentile 37.6 / 38.9 ms, at
+26.7 / 26.1 fps: there the GPU limits. Before PGO the render thread (22 ms a frame) hid this.
+
+**What fnxf_xiii-2 does** (github.com/recomp-nx/fnxf_xiii-2 1.0.1, commit 8e45b27, read only;
+app/src/renut_engine/gpu/render/dynamic_resolution.{h,cpp}, 548 lines, from xc1fsr's): the scene's targets keep their
+full size; each frame only a fraction of them is drawn from the top-left corner, in steps of 18 lines down to
+fnxf_xiii_2_drs_min (50-100 %); viewports, scissors, clears and resolves are scaled by it (46 places in draw.cpp), and
+what is resolved from such a target goes into a texture of the drawn size (fnxf_xiii_2_drs_sized, one kept a level),
+so the game's shaders need no change. The level follows the GPU's frame time (backend/video.cpp CollectGpuTime) with a
+20 % margin: down at once when over, up after 500 ms when the predicted time fits, 3 s of memory of the loads seen.
+Only frames of 3D gameplay (4 or more depth-written geometry draws in the frame before) lower it; menus, loading and
+movies stay full. It lives in their renderer's fork (RenderScale::drs, the descriptor index's level bits 20-25, the
+upscalers' shaders), about a month of their work (2026-11-07 to 12-02), and in FF XIII-2 it lowers from resolutions
+above the 360's (900p / 1080p scenes) as much as below.
+
+**What this port has already.** The base's internal resolution (banjo_renut_render_height_handheld / _docked, 360-1080
+in steps of 9 lines; banjo-nx's): the 3D image drawn at that height, scaled to the display after the game's final
+composite (banjo_renut_smaa_after_ps, set for Kane & Lynch: 67B9D86E2FA2A83F), the HUD drawn over at full size; from
+the next frame. Shadow maps and the post-processing buffers keep the console's sizes. Not exact (off by default: 720).
+
+**Judgement.** Dynamic resolution can only help the GPU-bound moments (2 of the 18 busy windows here) and docked mode,
+not the CPU-bound drops (most of them). And Kane & Lynch draws about 1,100 draws a frame: if the GPU's time at the peak
+is mostly per-draw and per-vertex work rather than pixels, a lower resolution saves little. So first one console test,
+no code: the fight with banjo_renut_render_height_handheld = 576 (1024x576, 64 % of the pixels), GPU ms a frame in the
+peak windows against console_pgo1. If the peak's GPU time falls well under 33 ms, port the controller (fnxf_xiii-2's
+policy, driving the base's internal height, which already changes from the next frame, or their sized-target scheme
+if re-making the targets at each change costs too much); off by default, an option in the game menu. If it falls
+little, the GPU's peak is not pixels and dynamic resolution is not worth it here.
