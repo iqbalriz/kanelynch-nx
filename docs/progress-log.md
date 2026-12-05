@@ -31,3 +31,5 @@ One line per step, newest last. Times are local (the PC's clock).
   Renut did not hook. Hooked (constants of D3D9LTCG's form), codegen + one post_codegen, build. `cg13_gameplay2`
   (300 s): no stop; docs/kanelynch-near-exact.md (CG-13 not clean: 25 of 29 windows, the user's decision; d3d.h's
   layout confirmed by the delta guard; snapshot verify 0 of 103,375 differ); app/indirect_promotions.txt (436 sites).
+- 2026-12-05 09:xx: the user: BLUR_FPCR_ONE_MODE stays ON for the Switch. Step 2: the entry census none; the exit
+  census 296 reads, all value-independent (traps): the liveness ABI stays on.

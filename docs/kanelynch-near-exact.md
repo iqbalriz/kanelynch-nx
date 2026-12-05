@@ -34,7 +34,7 @@ first mission: DrawIndexedVerticesUP").
 
 | Census | Counts (cumulative over 300 s unless "a second") | Verdict |
 |---|---|---|
-| **CG-13** (one flush mode, `BLUR_FPCR_ONE_MODE`) | 25 of 29 windows met denormals; at most 1,228 of ~319,000 FPU-mode regions a second (0.4 %) and 4,588 any-mode cold paths a second; ~630,000 flush-mode switches a second that the Switch build leaves out | **Not clean: the user's decision.** Sites below. None is shown to matter yet; the build keeps the base's default (ON) unless the user says otherwise |
+| **CG-13** (one flush mode, `BLUR_FPCR_ONE_MODE`) | 25 of 29 windows met denormals; at most 1,228 of ~319,000 FPU-mode regions a second (0.4 %) and 4,588 any-mode cold paths a second; ~630,000 flush-mode switches a second that the Switch build leaves out | **Not clean; the user decided: ON** (2026-12-05). Sites below |
 | a. #1 signalling NaNs at float copy stores | 0 | clean |
 | a. #2 NaNs into float-to-integer conversions | 4 | **not clean: #2 stays off** |
 | a. #17 divisions by zero, INT_MIN / -1 | 0, 0 (unsigned 0) | clean |
@@ -87,3 +87,6 @@ Ryujinx run (step 4) compares against the PC at the same moments.
 **Decision for the user:** keep `BLUR_FPCR_ONE_MODE` ON for the Switch (the base's default; it leaves out about 630,000
 `msr fpcr` a second) unless the Ryujinx comparison shows a difference, or build the Switch folder with
 `-DBLUR_FPCR_ONE_MODE=OFF` now to be exact at that cost. The Switch build has not been made yet either way.
+
+**Decided (the user, 2026-12-05): keep `BLUR_FPCR_ONE_MODE` ON for the Switch build.** If the Ryujinx comparison
+(step 4) or a later scene's census shows a difference that traces to a site here, it comes back to the user.

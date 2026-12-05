@@ -339,3 +339,19 @@ captured in the run and go into the next build).
 - built_ptr_scan (2026-12-05, after the codegen of 02:0x): 1 candidate, 0x82200004, the copy loop's `addi r11,r11,4`
   already turned down on 2026-12-04 (overrides.toml): nothing to register.
 - The census and its verdicts: docs/kanelynch-near-exact.md.
+
+## Calling convention (step 2, 2026-12-05, the tree of 08:xx)
+
+- `tools/cc_entry_census.py`: 32,390 functions, 377 read a vector register on entry (v127-v111 and v1-v31: the
+  callee-saved and argument registers); "pointer-reached functions reading v0 or v32-v63 on entry (must be none):
+  **none**" (out/cc_entry.txt).
+- `tools/cc_exit_census.py`: 25,945 indirect call sites, 296 with a register of EXIT_DEAD read after the call
+  (out/cc_exit.txt). Every one is value-independent:
+  - 288 reach an unconditional `trap` (`tw 31,r0,r0`, the game's assert), which the generator writes as
+    `// UNIMPLEMENTED: trap` + `REX_UNIMPLEMENTED(...)`; the census parses that comment as an instruction it does not
+    know and answers "reads every register". REX_UNIMPLEMENTED throws (renut_pch.h): it reads no guest register.
+  - 8 read r0 only, all at `twi 31,r0,22` (8261C938 x2, 828B2218 x2, 828B1ED0 x2, 8260B6D8, 828AEE80), the debug
+    trap Beautiful Katamari had too: `ppc_trap(ctx, base, 22)` only logs a warning, reading no register.
+  So reg_liveness's exit bound holds for this game: SASRT_REG_LIVENESS_EXIT_ABI and HOOKS_ABI stay as the base has them.
+  (Found with a scratch copy of the census that lists the reads per site; the base's census could skip
+  `UNIMPLEMENTED:` comment lines and value-independent traps itself: noted in handoff 7.)
