@@ -952,3 +952,29 @@ Opus frames (the page's WebCodecs path is CELT only), so the first zip's 64 .opc
 the fix all 64 are byte for byte the files the console played ("yes it works now"). check_zip.py read 4-8 channel
 streams wrongly (fixed). Handoff 11 section 4. The page loads in Chromium with no console error. Not run: the page's
 own build in a browser (WebCodecs) end to end.
+
+
+## Pixel comparison, native renderer against the emulated GPU (the request's step 4 remainder; 2026-12-06)
+
+RenderDoc captures need the same frame on both sides, and the two renderers never reach the same gameplay frame (the
+game's timing differs). So the comparison is made where the picture holds still: the title screen ("PRESS BUTTON"),
+reached with no input. The same PC build (app/out/pc/renut.exe of 2026-12-05 16:09), tools/run_pc.ps1 -Visible -Every 5,
+75 s each: `px_emu2` (`--banjo_renderer=emulated --gpu_plugin=xenos`; `--gpu_plugin` alone, px_emu1, still runs Renut)
+and `px_nat1` (Renut, SMAA off: the earlier native runs' captures had SMAA on and do not count). The title spans 25-55 s
+(the attract movie after). The title's background animates (scratches, the faces' light), so only the pixels that stay
+the same in each run's five captures at 30-50 s are compared: 94,420 of 921,600.
+
+| Difference (largest channel, 0-255) | pixels | share |
+|---|---|---|
+| 0 | 10,900 | 11.5 % |
+| 1-4 | 80,645 | 85.4 % |
+| 5-16 | 2,825 | 3.0 % |
+| more than 16 | 50 | 0.05 % |
+
+Renut is on average 0.5 / 1.1 / 0.9 levels brighter (R / G / B) over those pixels: a small even offset over the text and
+the background alike (the 8x difference image of "PRESS BUTTON": the glyphs' inside 1-4 levels, no edge, no shift, no
+missing element), the kind a gamma ramp's or a format's precision gives; nothing visible. So the two renderers are
+**not pixel-identical, but within a few levels** on this frame. Which side is the console's is not known here (the
+emulated GPU is an emulator too); the RenderDoc per-draw comparison stays undone for gameplay (no common frame). The
+earlier visual check of gameplay (renut5's 135 s against coro5's, the game's blur included) stands. The Switch's
+deko3d renderer is not in this comparison (it was checked against Ryujinx's picture, step 4).
