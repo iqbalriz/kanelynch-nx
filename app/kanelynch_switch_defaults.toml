@@ -62,3 +62,11 @@ guest_readonly_as_readwrite = true
 # crash. 720 lines is the 360's own picture (pixel-identical) and costs the GPU less; the game menu's docked row turns
 # dynamic resolution back on.
 banjo_renut_dynamic_resolution_docked = false
+
+# kanelynch-nx (2026-12-05, console_run4's frame diagnostic, first mission, handheld): SMAA off in both modes. The game's
+# own render targets are single-sampled (the 360's picture has no anti-aliasing), so SMAA is an addition that changes
+# the picture, and it cost 1.57 ms of a 24.6 ms GPU frame (edges 1.15, weights 0.30, blend 0.12). Pixel-identical by
+# default and the user's "make not heavy"; the game menu's SMAA rows turn it on (banjo_renut_smaa_after_ps above stays
+# set for them).
+banjo_renut_smaa_handheld = false
+banjo_renut_smaa_docked = false

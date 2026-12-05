@@ -655,3 +655,32 @@ app/kanelynch_switch_defaults.toml; the console scales the 1280x720 image to the
 22-28 ms leaves no room for 1.8-2.25x the pixels), and the 1.5x targets fragmented the heap. The game menu's docked
 row turns dynamic resolution back on for a player who wants it. The base's ports 271/272 record the same cause for
 SASRT's docked bad_alloc.
+
+## Console run 4: the 506 copies, the heap search, the GPU profile (2026-12-05)
+
+`console_run4`, under the user's standing word for this plan: the NRO of 765964fd (506 copies in place, the heap bit
+search, docked 720), out/console_gpu2.toml (stack sampling, info log, `renut_gpu_profile = 10`, the counters, the
+shader split, a frame diagnostic at 200 s, the same input script). The console was busy with another port's game
+earlier (the first attempt's A failed and another session's game came up); this run waited until the Home menu showed
+nothing running. Handheld clocks. The scripted walk died at ~4 minutes this time (the "Mission Failed" menu for the
+rest; a press of A for "Restart Scene" did not take, the stick script moves the cursor).
+
+- **Frame rate:** 30 fps in every gameplay window; the heavy stretch (130,000-200,000 draws per 10 s): GPU 18.5-28.1 ms,
+  render thread 9.4-13.8 ms, 29.4-30.0 fps. As in run 3 (not an A/B: two runs).
+- **The heap search, direct:** the allocating thread XT@82218D48 at 6.7-8.7 % of a core in run 3's mission, ~1 % in
+  run 4 (2.8 % at most); BaseHeap::AllocRange is no longer among any thread's functions.
+- **The CPU profile** (switch_hot_bulk.py, out/run4_hot_report.txt): the main thread's samples 80 % copies, 16 %
+  generated (48 % generated in run 3); the audio workers 87-90 % copies.
+- **The GPU, one gameplay frame** (frame_diag_20261205_170838.log, hardware timestamps, 24.6 ms): the game's draws
+  at 1280x720 16.2 ms (one blended pixel shader, BC603519F2E4F09A, 5.4 ms in 15 draws: the game's own effect),
+  colour resolves 3.3 ms (ten 1280x720 resolves, four of them as 320-pixel strips, the game's own), SMAA 1.57 ms
+  (edges 1.15, weights 0.30, blend 0.12), the 256x256 pass 0.96 ms, depth resolves 0.78 ms, present 0.45 ms. The
+  colour hand-over already takes one resolve a frame (301 a window not drawn). Nothing else exact stands out: the
+  frame is the game's own drawing.
+
+**Decision: SMAA off by default** (`banjo_renut_smaa_handheld` / `_docked = false` in the Switch defaults). The game's
+targets are single-sampled (the 360 shows no anti-aliasing), so SMAA changes the picture; off is the 360's picture and
+1.57 ms less GPU a frame, as the user asked for "not heavy". The game menu's SMAA rows turn it on. NRO rebuilt.
+
+**Decision: no further GPU work for now.** With SMAA off the heaviest frame measured is ~26.5 ms of the 33.3 ms
+budget at handheld clocks; the game holds its 30 fps cap. What remains is the game's own shading.
