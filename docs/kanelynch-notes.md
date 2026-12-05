@@ -901,3 +901,28 @@ peak windows against console_pgo1. If the peak's GPU time falls well under 33 ms
 policy, driving the base's internal height, which already changes from the next frame, or their sized-target scheme
 if re-making the targets at each change costs too much); off by default, an option in the game menu. If it falls
 little, the GPU's peak is not pixels and dynamic resolution is not worth it here.
+
+
+**The fixed 576 test (console_res576, 2026-12-06 00:26-00:30, the user playing the same fight; the PGO NRO; the pgo1
+toml plus banjo_renut_render_height_handheld = 576; the log: "Internal heights: handheld 1024x576").** Busy windows
+(200,000 draws or more), against console_pgo1:
+
+| Run | busy windows | fps | draws a frame | render thread ms | GPU ms mean | GPU ms per 1,000 draws | heaviest window's GPU mean / 99th | 1 % low median | slowest window |
+|---|---|---|---|---|---|---|---|---|---|
+| pgo1 (720) | 18 | 28.35 | 1,100 | 15.4 | 22.0 | 20.7 | 31.8 / 38.9 | 18.7 | 26.1 |
+| res576 | 18 | 28.81 | 1,107 | 14.8 | 16.8 | 16.1 | 22.6 / 29.9 | 18.0 | 24.6 |
+
+64 % of the pixels took the GPU's time down 22-24 % (so about two thirds of it scales with pixels) and the heaviest
+windows from 31-32 ms to 21-23 ms: no window GPU-bound any more. But fps only +1.6 %, the 1 % lows the same, and the
+slowest window (24.6 fps at GPU 21.3 ms) was CPU-bound: the fight's drops are mostly the CPU, as console_pgo1 said.
+
+**Found on the way: the base has dynamic resolution already** (graphics_options.cpp, Nuts&Bolts' of 2026-10-28,
+rr6-nx's per-mode switches): banjo_renut_dynamic_resolution_handheld (off by default; the game menu's row, from the
+next frame) between banjo_renut_dynamic_handheld_low / _high (540-720 lines, steps of 36), by the GPU's time a frame
+against banjo_renut_dynamic_gpu_ms (34.5 ms, a moving average). No port of fnxf_xiii-2's is needed. Note: at 34.5 ms
+it would not have acted in console_pgo1 at all (the heaviest windows' mean 31.6-31.8 ms, their slow frames 38-39);
+for this 30 fps game a threshold near 28 ms would act at the peaks.
+
+**Decision.** Pixel-identical stays the default: dynamic resolution off in handheld (and docked, as before). It is an
+option the player can turn on in the game menu (A+B+X+Y+L+R); it helps the GPU-bound peaks (2 of 18 windows), not the
+CPU-bound drops. The remaining lever for the drops is the CPU: the game's main and draw threads.
