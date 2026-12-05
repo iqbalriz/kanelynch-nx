@@ -70,3 +70,10 @@ banjo_renut_dynamic_resolution_docked = false
 # set for them).
 banjo_renut_smaa_handheld = false
 banjo_renut_smaa_docked = false
+
+# kanelynch-nx (2026-12-05, console_busy1 / console_busy3): PulseEvent as on the 360 (port 404, tekken6-nx). The old
+# pulse (Set, a yield, 10 us asleep, Reset) was 16.3 % of the main thread in the junkyard fight's slow frames; with
+# this 1.1 %. No fps change (the main thread then waits on the thread it pulses: the draw chain is the limit), but
+# the 360's behaviour, no lost wake-up and no sleep. Checked: Ryujinx 420 s into the mission (emu_pulse1), the
+# console fight (console_busy3): nothing stuck, audio as before.
+thread_event_pulse_exact = true
