@@ -482,3 +482,11 @@ running on switch, and i think for now we make msaa 1/off and the rest is like t
 - **Input scripts:** with the copies' PC build the title screen shows at ~30 s; `20:START,24:A` pressed too early
   (the attract loop). From here: `30:START,34:A,45:START,49:A,62:A,80:A,100:A`.
 - **Switch NRO** with the copies in place (SASRT_HOT_IN_PLACE ON): 71.5 MB.
+- **Ryujinx with the copies** (`emu_bulk1`, 600 s, stack sampling): title, menus, the crash scene and on through the
+  first mission (further than `emu_switch1`; the save from the PC runs is not on the emulator's SD, the run's own
+  progress is). The picture looks as before. The game thread's samples: copies 53 %, host 27 % (the register save /
+  restore helpers ~11 %), generated code 20 %. Not a speed comparison (emulator runs are not compared).
+- **Hand-native candidate for a console profile:** sub_8293BD98, 13 % of the game thread in `emu_bulk1` (0.6 % in
+  `emu_profile1`, which ended earlier in the mission). Its loop is byte loads, xors and byte stores (`lbzx` / `xor` /
+  `stbx`, three calls, one indirect): a decrypt or decompress loop over streamed data, by its shape. A hand native
+  needs a console profile first (the rules).
