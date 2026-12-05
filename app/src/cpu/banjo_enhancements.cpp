@@ -237,6 +237,12 @@ REXCVAR_DEFINE_BOOL(switch_profile_addresses, false, "Banjo/Enhancements",
                     "accesses (the instruction decoded, its registers from the paused thread): rex_profile.log's "
                     "'addresses' section, by guest view and host region, a diagnostic")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// kanelynch-nx (2026-12-05): read by name by the SDK's sampler (switch_perf.cpp; the census in exception_handler_switch.cpp).
+REXCVAR_DEFINE_BOOL(switch_read_fault_census, false, "Banjo/Enhancements",
+                    "Switch: per 10 s, rex_profile.log names the guest pages read through the fault handler most often "
+                    "(watched pages, emulated reads) and the code that read them, and how many reads unwatched their "
+                    "page; a diagnostic")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 // blur-nx (2026-11-17, the Renut audit's #29): read by name by the SDK's profiler thread (switch_perf.cpp).
 REXCVAR_DEFINE_BOOL(switch_perf_count_calls, true, "Banjo/Enhancements",
                     "Switch: the wrapped libnx calls (kicks, GPU mappings, cache cleans, yields and sleeps) counted for "

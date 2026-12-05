@@ -511,3 +511,36 @@ either. sys-autopilot needs no login on this network (`/status` and the MCP endp
   an interrupted upload resumes). The card had 18.7 GB free before.
 - **The launch:** no forwarder for this game, so hbmenu in full-memory mode (R held while a game tile starts: hbmenu
   takes that title's place; the game itself does not run), then the NRO from its list.
+
+## The first console run (2026-12-05, `console_run1`, on the user's word)
+
+The NRO of step 6 (156 machine copies in place), started from the user's forwarder ("Kane & Lynch: Dead Men", read on
+a screenshot before A); out/console_profile1.toml (stack sampling, info logging, the input script). The user copied
+the game to the card and made the forwarder; the update was missing from that copy (its first start reached the
+dirty-disc error, `rex_crash.log`: an exit() after it), so update_root was uploaded again over sys-autopilot.
+~10 minutes: title, menus, the crash scene, the first mission, until the scripted stick walked Kane into a "Mission
+Failed". Logs: out/console_run1 (renut_002.log, rex_profile.log, screenshots, profile_top.txt).
+
+**The console ran at handheld clocks** (the profile: "Reverse-NX: says handheld ... obeying handheld"; CPU 1020 MHz,
+GPU 460.8 MHz, memory 1600 MHz), docked or not.
+
+**Frame rate (the 10 s wall-clock lines, handheld clocks, MSAA off):** 30 fps in the menus and most of the mission;
+26.6-28.8 fps through its heaviest stretch (120-270 s: 140,000-175,000 draws per 10 s, render thread 13-16 ms a
+frame, GPU 20-30 ms a frame); 23.6 fps once (130 s); 12.6 fps during the mission's load (90 s). The GPU is the limit in
+the heavy stretch (20-30 ms of a 33 ms frame), the render thread second.
+
+**CPU (stack samples):**
+- Main XThread: generated code 48 %, machine copies 47 %; sub_8293BD98 5.9 % (the hand-native candidate),
+  sub_82155C40 4.7 %, sub_82303D00 4.0 % (generated: not on the list), sub_8224AFD8 3.2 %.
+- The render-side guest thread (XT@821E0F18): copies 47 %, sub_826A55F0 15 %, sub_821C3D60 12 %.
+- **~95,000 emulated reads a second** ("faults/s: emulated read 93,062-100,880"; "watching: unmapping (every read
+  faults)", Horizon has no read-only pages for the guest window). Two game worker threads (XT@825AF0C0 / 825AEFF8)
+  spend 54-56 % of their samples in the fault path (RexResumeTrap, the exception entry, RexGmQueryProtect,
+  RexGmShadowFor, PhysicalHeap::TriggerCallbacks) around sub_825C8AD8 (39-43 %: vector code, lvlx / vadduwm), and
+  the XMA decoder thread 52 % (its memcpy 32 %). The hot-read unwatch (xmemory.cpp, at the first read) is in place, so
+  the pages are watched again as fast as they are read: a ping-pong between the CPU's reads and the renderer's
+  re-watching. Likely the largest CPU cost of the port. Ryujinx does not show it (its watch mode is "untested", 0
+  emulated reads), so only the console can measure it.
+- **Next: the census.** `switch_read_fault_census` (new, off by default; exception_handler_switch.cpp and
+  switch_perf.cpp): per 10 s the profile names the most-read guest pages, the reading code, and how many reads
+  unwatched their page. Built into the NRO; a console run on the user's word.
