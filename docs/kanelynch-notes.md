@@ -434,3 +434,51 @@ E:\Ports\Xbox Recomp\kanelynch\game and ...\update): no 5.5 GB copy. Game data s
 - **Empty-path opens:** three NtCreateFile('') failures, the same three on the PC: the game's own.
 - **Emulator fps** are not measured or compared (the console decides). A RenderDoc pixel comparison needs the same
   frame on both sides; not done yet (the runs do not reach the same frame).
+
+## The user's decisions (2026-12-05, after step 4)
+
+The user: "all decision i leave it to you, but i think we need to optimized it as much as possible because it will be
+running on switch, and i think for now we make msaa 1/off and the rest is like this too to make not heavy".
+
+- **MSAA: 1 (off)**, in app/kanelynch_switch.toml (the player can raise it).
+- **The rest light:** the console's post-process precision ("Game"), shadow resolution 1x, frame cap "Game" (30 fps),
+  release logging; no feature that adds GPU or CPU work is turned on.
+- **Optimise:** the CPU work comes first (step 6's machine copies, the enhancement keys); anything that changes the
+  picture or the sound stays off by default (the port's rule) unless it is measured to be the same.
+- **switch-libopus is not installed** (a download: the rules ask for the user's word for each download, and this
+  decision was general). The Opus media of step 8 wait for it; the build runs without (REX_NO_OPUS).
+- **Console runs** still go through the user (the console is shared with other port sessions).
+
+## Step 5: the enhancement keys (2026-12-05)
+
+- `ultimate_renut_replay_inherit_same`, `sasrt_gpu_skip_inert_draws`, `banjo_renut_stream_redeem`: on by default (their
+  definitions). In `emu_switch1`: skip_inert 0 draws skipped a window (the game has no draw that can write nothing);
+  stream redeem made 5-6 dynamic streams cacheable again; replay inherit has nothing to do (no recorded command
+  buffers). Snapshot verify 0 differ with them on (the one window at +0x2FEB is a byte no Renut code reads).
+- `banjo_renut_tags_check` stays 32: it checks recorded command buffers, which this game does not make.
+- **Stereo (`audio_speaker_config=1`, PC `stereo1`):** the game then drops the centre and LFE but still writes the rear
+  pair in menus and some scenes (FL/FR every frame, RL/RR 0-100 %). It is the game's own stereo mix, a different sound
+  from the 5.1 mix the port folds; the saving (two fewer channels mixed by the game) is unmeasured. Kept at the exact
+  default 0x00010001; a console A/B candidate (renut_ab.toml).
+
+## Step 6: the machine copies (2026-12-05)
+
+- **Profile:** `emu_profile1`, the Switch NRO in Ryujinx for 600 s with `switch_profile_stacks = true` (title, menus,
+  intro, the first mission). The rules keep hand-written natives to console profiles; the machine copies take the
+  emulator's (as Katamari's bulk list did), to be refreshed from a console profile when the user runs one. The main
+  game thread: 57 % generated code, ~20 % the register save / restore helpers (__savegprlr / __restgprlr), 6.5 %
+  XObject::memory(). The render thread: PushFloatConstants 13 %, the draw 13 %, texture hashing 8 %.
+- **List:** `tools/switch_hot_bulk.py out/emu_runs/emu_profile1/rex_profile.log app/out/switch/renut --write
+  app/src/cpu/hot/localized_bulk.txt --min-samples 3 --merge`: 156 functions (left out: 70 under 40 instructions,
+  39 tiny leaves, 2 time base, 1 MMIO).
+- **Made:** a fresh codegen (out/codegen_bulk1.log), then one post_codegen (out/post_codegen_bulk1.log): "bulk: 156
+  copies in 12 shards", none refused.
+- **PC verify** (`tools/run_pc_verify.ps1`, the guard on every call): `verify_bulk2` (420 s, into the first mission):
+  156 of 156 copies reached, 186,052,778 calls compared, **0 differences** (14 registers differing only in a NaN's
+  sign, taken as the same); every other verify counter 0 (r1 mirror, stack forwards, flush-mode flow). `verify_bulk1`
+  (menus and the attract movie): 68 reached, 13.4 M calls, 0 differences.
+- **poison_dead** (`poison2`, `--banjo_hot_poison_dead=true`, 300 s): 154 of 156 reached; the game plays into the first
+  mission as before; no new error.
+- **Input scripts:** with the copies' PC build the title screen shows at ~30 s; `20:START,24:A` pressed too early
+  (the attract loop). From here: `30:START,34:A,45:START,49:A,62:A,80:A,100:A`.
+- **Switch NRO** with the copies in place (SASRT_HOT_IN_PLACE ON): 71.5 MB.
