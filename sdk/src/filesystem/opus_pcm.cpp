@@ -27,7 +27,7 @@
 #include <rex/string.h>
 
 REXCVAR_DEFINE_BOOL(opus_pcm_log, false, "Filesystem",
-                    "One [opcm] line when a handle on a NAME.opcm closes (Opus music): its reads, the PCM made, the "
+                    "One [opcm] line when a handle on a NAME.opcm closes (Opus music), and one every 10 s over all of them: its reads, the PCM made, the "
                     "packets decoded, the jumps (a loop or a seek: decoded from 320 ms before) and the time decoding")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_STRING(opus_pcm_dump, "", "Filesystem",
@@ -75,6 +75,41 @@ int64_t NowNs() {
   using Clock = std::chrono::steady_clock;
   static const Clock::time_point start = Clock::now();
   return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
+}
+
+// kanelynch-nx: with opus_pcm_log, one [opcm] line every 10 s of wall clock over every NAME.opcm (a handle the game
+// keeps open never closes, so its own line never comes): the reads that made PCM, the time in them (decode, resample,
+// the rest), the longest one. The decode cost on the console is read from these.
+struct WindowStats {
+  std::mutex m;
+  int64_t start_ns = -1;
+  uint64_t reads = 0, pcm_bytes = 0, packets = 0;
+  int64_t read_ns = 0, decode_ns = 0, resample_ns = 0, max_read_ns = 0;
+};
+WindowStats g_window;
+
+void AddWindow(uint64_t pcm_bytes, uint64_t packets, int64_t read_ns, int64_t decode_ns, int64_t resample_ns) {
+  WindowStats& w = g_window;
+  std::lock_guard<std::mutex> lock(w.m);
+  const int64_t now = NowNs();
+  if (w.start_ns < 0) w.start_ns = now;
+  ++w.reads;
+  w.pcm_bytes += pcm_bytes;
+  w.packets += packets;
+  w.read_ns += read_ns;
+  w.decode_ns += decode_ns;
+  w.resample_ns += resample_ns;
+  w.max_read_ns = std::max(w.max_read_ns, read_ns);
+  const int64_t span = now - w.start_ns;
+  if (span < 10'000'000'000) return;
+  REXFS_INFO("[opcm] {:.1f} s: {} reads made {:.2f} MB of PCM, {} packets decoded; {:.1f} ms in the reads ({:.2f} % "
+             "of the time): decode {:.1f} ms, resample {:.1f} ms; the longest read {:.2f} ms",
+             double(span) / 1e9, w.reads, double(w.pcm_bytes) / 1048576.0, w.packets, double(w.read_ns) / 1e6,
+             100.0 * double(w.read_ns) / double(span), double(w.decode_ns) / 1e6, double(w.resample_ns) / 1e6,
+             double(w.max_read_ns) / 1e6);
+  w.start_ns = now;
+  w.reads = w.pcm_bytes = w.packets = 0;
+  w.read_ns = w.decode_ns = w.resample_ns = w.max_read_ns = 0;
 }
 
 struct Header {
@@ -201,6 +236,8 @@ class OpusPcmHandle final : public FileHandle {
     *out_bytes_read = 0;
     if (file_offset >= header_.size) return true;
     ++reads_;
+    const int64_t t0 = NowNs(), decode0 = decode_ns_, resample0 = resample_ns_;
+    const uint64_t pcm0 = pcm_bytes_, packets0 = packets_decoded_;
     const size_t want = size_t(std::min<uint64_t>(buffer_length, header_.size - file_offset));
     auto* out = static_cast<uint8_t*>(buffer);
     // The segment the read starts in: the last one that starts at or before it.
@@ -228,6 +265,10 @@ class OpusPcmHandle final : public FileHandle {
     }
     *out_bytes_read = done;
     if (!dump_path_.empty()) Dump(file_offset, out, done);
+    static const bool log = REXCVAR_GET(opus_pcm_log);
+    if (log && pcm_bytes_ != pcm0)
+      AddWindow(pcm_bytes_ - pcm0, packets_decoded_ - packets0, NowNs() - t0, decode_ns_ - decode0,
+                resample_ns_ - resample0);
     return true;
   }
 

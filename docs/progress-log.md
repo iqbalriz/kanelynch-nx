@@ -1,1 +1,1 @@
-- 2026-12-05 19:3x: console: the Opus sound works ("yes it works now") after the libopus NRO replaced rc1 (rc1 has no libopus: every .opcm read as silence, the voices first noticed). Decode cost not measured yet.
+- 2026-12-05 19:5x: console_opcm1: the Opus sound costs 7.7 % of one core on the streaming thread in gameplay (decode 2.9 %, resample 4.1 %), 30 fps held; the longest read 116 ms (1.04 s inside the level load). opus_pcm_log now also prints every 10 s.
