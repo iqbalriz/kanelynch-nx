@@ -368,6 +368,16 @@ public:
                 paths.game_data_root = extracted;
             }
         }
+        // kanelynch-nx (2026-12-05): the title update (default.xexp, KaneAndLynch.zip, data.zip) the same way, from an
+        // update_root folder next to the executable: without it the game reports a dirty disc. update_data_root wins.
+        if (paths.update_data_root.empty()) {
+            const auto folder = rex::filesystem::GetExecutableFolder();
+            std::error_code ec;
+            const auto update = folder / "update_root";
+            if (!folder.empty() && std::filesystem::is_directory(update, ec)) {
+                paths.update_data_root = update;
+            }
+        }
         renut::dlc::SetUserDataRoot(paths.user_data_root);  // the folder the DLC installer checks for installed ones
     }
 

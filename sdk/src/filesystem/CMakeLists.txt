@@ -77,10 +77,15 @@ if(REXGLUE_PLATFORM_SWITCH)
     if(DEFINED DEVKITPRO)
         set(_rex_opus_pl "${DEVKITPRO}/portlibs/switch")
     endif()
+    # kanelynch-nx (2026-12-05): without devkitPro's switch-libopus the build goes on with REX_NO_OPUS (the Opus
+    # decoders report "not available", as a PC without libopus); a port with Opus media needs the package.
     if(NOT EXISTS "${_rex_opus_pl}/lib/libopus.a")
-        message(FATAL_ERROR "libopus not found in ${_rex_opus_pl} (devkitPro's switch-libopus)")
+        message(WARNING "libopus not found in ${_rex_opus_pl} (devkitPro's switch-libopus): Opus media are silent "
+                        "in this build (REX_NO_OPUS)")
+        target_compile_definitions(rexopus INTERFACE REX_NO_OPUS=1)
+    else()
+        target_include_directories(rexopus INTERFACE "${_rex_opus_pl}/include/opus")
+        target_link_libraries(rexopus INTERFACE "${_rex_opus_pl}/lib/libopus.a")
     endif()
-    target_include_directories(rexopus INTERFACE "${_rex_opus_pl}/include/opus")
-    target_link_libraries(rexopus INTERFACE "${_rex_opus_pl}/lib/libopus.a")
 endif()
 target_link_libraries(rexfilesystem PUBLIC rexopus)

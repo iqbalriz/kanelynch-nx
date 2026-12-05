@@ -355,3 +355,60 @@ captured in the run and go into the next build).
   So reg_liveness's exit bound holds for this game: SASRT_REG_LIVENESS_EXIT_ABI and HOOKS_ABI stay as the base has them.
   (Found with a scratch copy of the census that lists the reads per site; the base's census could skip
   `UNIMPLEMENTED:` comment lines and value-independent traps itself: noted in handoff 7.)
+
+## The native deko3d renderer: this game's census (step 3, 2026-12-05)
+
+porting-guide-renderer.md section 2 (banjo-nx's docs), each item measured on the PC (Renut on Vulkan, `rcensus1`,
+300 s, the first mission; `--banjo_renut_diag_fast_census --banjo_renut_diag_unleashed_census
+--banjo_renut_diag_shadow_census --banjo_renut_diag_draw_log_s=200`):
+
+1. **Where draws come from:** all direct calls. "draw sources: 108058 immediate, 0 replayed from recorded command
+   buffers"; the Unleashed census: "RunCommandBuffer 0 recordings run". Kane & Lynch records no D3D command buffers, so
+   the record-time pieces (fast path FastDrawLocked, sections 4.2-4.7, its field bits come from recordings) never run:
+   "fast draws: 0 fast, 108057 full". Every draw takes DrawStateLocked. About 360 draws a frame (108k per 10 s at
+   30 fps), against Banjo's ~5,000: the render thread's per-draw cost matters much less here.
+2. **Where resources come from:** streams 0.3-0.4 % from a Create hook, index buffers 0.0 %, textures 24-29 % from a
+   Create hook or D3D_SetTextureHeader; Locks: 0 vertex, 0 index, ~3,780 texture a census (14.8 MB). The game builds
+   its own buffer headers (Glacier), as N&B does: the record-time objects (4.6) are the way, not creation hooks.
+3. **How state is set:** the N18 census of the CG-13 run: 0 staged draws with a state tag (no inline state writes
+   seen); the setters are the hooked ones.
+4. **Memexport:** the fast-path census's "own exports 0.00 %, exports pending 0.0 %"; the memory line: "memexport
+   8 MB", "memexport readback 0 MB". The game has memexport shaders bound (the KeBugCheck of the first mission: a vertex
+   shader with the memexport flag) but draws none with an export pending in the scenes played.
+5. **Shadow passes:** "draw kinds: 0 depth-only" (0 without a colour target). The shadow census counts the fast path's
+   depth-only draws, so it has nothing to count; the draw log shows a 256x256 colour target (guest colour format 5) with a
+   D24S8 depth drawn first each frame with one shader pair (two draws of 3,252 indices at 200 s; what it is, a shadow
+   or a reflection map, not looked at). No depth-only work to special-case.
+6. **Threads:** the console's rex_profile.log (a console run, on the user's word). On the PC: the game renders on a
+   guest thread of its own (started at sub_821E0F18, the caller of D3DDevice_Swap sub_82593F00) and reads the
+   controller on another (below).
+
+**banjo_late_input: off for this game.** frame_latency.cpp now counts the frames' first controller reads by thread
+(the `[latency]` line's "first reads on the swapping thread N, on another M"; a diagnostic, nothing else changes).
+`smaa1`: "on the swapping thread 0, on another 300" in every window. The late input would delay the game thread by the
+render thread's slack: Sonic 4's case. app/kanelynch_switch_defaults.toml: `banjo_late_input = false`.
+
+**SMAA: after pixel shader 67B9D86E2FA2A83F.** The draw logs at 200 s (`rcensus1`, frames 5912 / 5913) and 270 s
+(`smaa1`, frame 8000) end the same way: the post chain (6E17167F1D551980 / BEEBD2F4CA4F26D9 blur passes at 1280x720 and
+640x360, 7FD8410F634CC5E5), then 67B9D86E2FA2A83F, a full-screen blend (07060706) onto the scene's target A93054F0,
+then 2-4 quad-list draws with depth (896FF81E302F21E6: the HUD / subtitles) and a full-screen EA64C1F843AB89A7. With
+`banjo_renut_smaa_after_ps = "67B9D86E2FA2A83F"`: "SMAA ... 300 frames" in every window from the first mission's load
+on (0 in the title screen and menus, which do not draw it). In the defaults toml.
+
+**MSAA:** off (the base's msaa_level 1) until the user decides; Katamari's 4x taken out of the tomls.
+
+**The device layout:** checked by the CG-13 run's delta layout guard ("32 clean looks ... retired"): d3d.h is right.
+
+**Hook arguments:** listed for every hook at the remap (out/renut_map/hook_args.txt: 280 as the signature, the rest by
+hand); the hook added today (DrawIndexedVerticesUP sub_8259BA98) by hand.
+
+**The tomls:** app/kanelynch_switch_defaults.toml and app/kanelynch_switch.toml rewritten for this game (their
+headers say what was taken out and why): Renut on deko3d, the console's post-process precision and shadow size, the
+SMAA composite, late input off, a release build's logging, no forwarder id (it would write under sdmc:/atmosphere);
+the player's file: MSAA 1, frame cap "Game", language "System" (the game's five: English, French, German, Italian,
+Spanish), switch_perf_count_calls false, the button maps.
+
+**The deko3d tools on this PC** (tools/deko3d_build_tools.sh needs MSYS2 clang64 and a SPIRV-Cross source tree, neither
+here; no downloads): uam from app/thirdparty/uam built with MSYS2's own gcc (`out/deko3d_tools/uam-msys`, copied with
+msys-2.0.dll to `uam-build/`; the MSVC target lacks pthread.h), and SPIRV-Cross as RenderDoc 1.46's
+`plugins/spirv/spirv-cross.exe` (vulkan-sdk-1.4.357.0) copied to `spirv-cross-build/`. Not in the repository.
