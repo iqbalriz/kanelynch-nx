@@ -42,3 +42,4 @@ One line per step, newest last. Times are local (the PC's clock).
 - 2026-12-05 15:0x: the console GPU profile run blocked (A failed; another session took the console). 353 machine copies added from the console profile; the heap bit search skips used runs (exact, 240x on a full heap; handoff 10); the sub_8293BD98 hand native deferred (the heavy stretch is GPU-bound).
 - 2026-12-05 15:4x: verify_bulk3 (509 copies): no sound and a quit at 100 s; bisected to sub_825AF8D0 (a spin-wait lock release); it, sub_825AF798 and sub_82148A28 (a NaN sign difference) kept out: 506 copies, rebuilt.
 - 2026-12-05 16:2x: 506 copies: verify_bulk4 0 differences (165 M calls, all 506 reached), poison3 clean; Switch NRO building.
+- 2026-12-05 17:0x: Ryujinx (docked) bad_alloc at 7 min with the docked 972-1080 render: the heap in pieces (emu_mem1: 2275 MB taken, 744 MB free); docked at 720 lines (emu_mem2: 1681 MB, 159 MB free, no crash): the Switch default now. NRO rebuilt.

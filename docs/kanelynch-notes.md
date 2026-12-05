@@ -635,3 +635,23 @@ sub_82148A28. 506 copies.
   every 10 s window; the game played into the first mission (its "Mission Failed" by the scripted stick at 406 s).
 - `poison3` (`--banjo_hot_poison_dead=true`, 300 s): 479 of 506 reached; sound throughout; the same errors as before
   (three ResolvePath lines), none new.
+
+## Docked at 720 lines; the emulator's heap (2026-12-05)
+
+**Ryujinx with the 506-copy NRO** (`emu_bulk3`, 600 s, emu_bulk1.toml): into the first mission, then **std::bad_alloc
+at ~7 minutes** (rex_crash.log): the game's CreateFiber (sub_8251E890 -> Fiber::Create) could not get its host stack;
+"malloc's arena 2626.5 MB, in use 1501.3 MB, free pieces 1125.3 MB, ... room 1.5 MB": the heap had reached the GPU
+region (552 MB) and was in pieces. Ryujinx runs docked, so the render was the base's docked dynamic 972-1080 lines
+(the render targets at x1.5).
+- `emu_mem1` (the same with `renut_memory_report = 10`, `banjo_renut_heap_walk_every = 1`): no crash in 600 s, but
+  the heap taken grew to 2275 MB with 744 MB of it free in 18,000 pieces (in use ~1530 MB).
+- `emu_mem2` (the same, `banjo_renut_dynamic_resolution_docked = false`: 720 lines, x1): the heap levels at
+  **1681 MB taken, 159 MB free** (in use ~1530 MB), no crash, into the mission.
+- The console's handheld run 3: ~1870 MB taken, 208 MB free in its walk.
+
+**Decision: docked renders at the game's 720 lines** (`banjo_renut_dynamic_resolution_docked = false` in
+app/kanelynch_switch_defaults.toml; the console scales the 1280x720 image to the TV). It is the 360's own picture
+(pixel-identical), costs the GPU less than 972-1080 (docked GPU 768 MHz against handheld's 460.8: the handheld frame's
+22-28 ms leaves no room for 1.8-2.25x the pixels), and the 1.5x targets fragmented the heap. The game menu's docked
+row turns dynamic resolution back on for a player who wants it. The base's ports 271/272 record the same cause for
+SASRT's docked bad_alloc.

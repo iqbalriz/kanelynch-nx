@@ -53,3 +53,12 @@ banjo_forwarder_program_id = ""
 # a second from its audio mixer and the XMA decoder (docs/kanelynch-notes.md). Exact: the pages stay readable and
 # writable, MmQueryAddressProtect still answers read-only.
 guest_readonly_as_readwrite = true
+
+# kanelynch-nx (2026-12-05): docked at the game's own 720 lines, the same as handheld (the console scales the 1280x720
+# image to the TV), in place of the base's dynamic 972-1080. In Ryujinx (docked) the climb's render-target sets left
+# the malloc heap in pieces: emu_bulk3 ended in std::bad_alloc at 7 minutes (the heap 2626 MB taken, 1501 MB in use,
+# 1125 MB free in pieces, 1.5 MB of room); emu_mem1 reached 2275 MB taken with 744 MB free in 18,000 pieces, while
+# the console's handheld run 3 stayed at ~1870 MB. The base's port 271/272 notes give the same cause for SASRT's docked
+# crash. 720 lines is the 360's own picture (pixel-identical) and costs the GPU less; the game menu's docked row turns
+# dynamic resolution back on.
+banjo_renut_dynamic_resolution_docked = false
