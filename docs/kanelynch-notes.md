@@ -978,3 +978,48 @@ missing element), the kind a gamma ramp's or a format's precision gives; nothing
 emulated GPU is an emulator too); the RenderDoc per-draw comparison stays undone for gameplay (no common frame). The
 earlier visual check of gameplay (renut5's 135 s against coro5's, the game's blur included) stands. The Switch's
 deko3d renderer is not in this comparison (it was checked against Ryujinx's picture, step 4).
+
+## Movies (2026-12-06; the work order's step 8)
+
+The game's Movies\*.wmv (15 files, 733 MB: ASF, WMV3 Main profile 1280x720 at 29.97 fps, no B pictures) are played by
+Microsoft's XMedia WMV9 wrapper, the same one culdcept-nx found in Culdcept Saga, with the same layout. Its entry points
+in Kane & Lynch (reached only through the interface filler sub_827FC798's table, no direct callers): +4 destroy
+sub_827FC118, +8 decode sub_827FC1C8, +12 get output sub_827FC228, +16 flush sub_827FC0C0, +40 GetData sub_827FBE00, the
+status to an HRESULT sub_827FBD28; V = C+32 (+0 the stream node's payload fetch, sub_827CD4C8 in the runs, +4 the node,
++32 / +36 the size, +68 the decoder, +72 the pts, +84 / +88 the sequence header, +108 the frame's I420 size).
+
+`app/src/cpu/kanelynch_wmv_ffmpeg.cpp` is culdcept-nx's culdcept_wmv_ffmpeg.cpp at these addresses (credit culdcept-nx,
+and through it sasrt-nx and tw2de_nx). One change: mode 2 (the game's decoder and FFmpeg, compared) takes the frame's
+bytes from GetData as the game's decoder takes them (512 bytes a call, each from where the last stopped), not from the
+node's fetch (a function pointer here).
+
+| Key | Default | What |
+|---|---|---|
+| `kanelynch_wmv_ffmpeg` | 1 | 0 the game's decoder; 1 FFmpeg (WMV3) / nxvideo (H.265) on the host; 2 both, compared |
+| `kanelynch_movie_nvdec` | 1 | 0 H.265 in software; 1 H.265 on NVDEC; 2 WMV3 on NVDEC too |
+| `kanelynch_movie_decode_priority` | 0x2C | the thread's priority while it waits for NVDEC |
+| `kanelynch_movie_max_clock`, `_vic_copy`, `_verify`, `_verify_dump` | true, true, false, "" | as Culdcept's |
+
+Results:
+- **PC, mode 2 (pc_runs/mov_m2b): FFmpeg's WMV3 is bit-identical to the game's decoder**: 80 frames compared over two
+  movies (the title screen's and the first attract), 0 samples differ in Y, U and V; 1,641 of 1,641 frames decoded.
+  So mode 1 is on by default (the picture is the same; the work leaves the guest's decoder).
+- PC, mode 1 (mov_m1): 1.7-2.4 ms a frame decoding, 0.12 ms copying.
+- Ryujinx, an H.265 Attract01 (the title screen's movie) in software (kanelynch_movie_nvdec 0; Ryujinx has no H.265 on
+  NVDEC): emu_hevc1 (made by tools/hevc_movie.py, culdcept-nx's, with NVENC) and emu_hevc3 (made by the installer's
+  page in the browser, test/movie_browser.html): 1,641 of 1,641 frames, the picture right; the WMV3 movie after it by
+  FFmpeg (13-15 ms a frame under emulation).
+- The installer's re-encode (Chrome, the RTX 3050's encoder): Attract01 34.7 to 12.9 MB in 7 s; test/movie_check.mjs OK
+  (the same stream layout and sequence header, 322 audio objects the same, PSNR Y 43.1 dB average, 37.2 minimum).
+- The console (NVDEC) is not tested yet: it needs the user (a card with the H.265 movies).
+
+Decisions (made without asking, under "work uninterrupted"):
+- `kanelynch_wmv_ffmpeg` 1 by default: bit-identical to the game's decoder, so allowed by the pixel-identical rule.
+- The installer's "movies" option is ticked by default, as the template's audio option is (the page says it is lossy and
+  how to keep the originals); fraction 0.35 and a keyframe every 120 frames, as Culdcept's. Unticked, the WMV files are
+  kept and decoded by FFmpeg on the CPU.
+- tools/hevc_movie.py (culdcept-nx's, unchanged) is kept for test movies.
+
+Seen once in Ryujinx (emu_hevc2, 2026-12-06), before any movie: an abort at boot, an invalid indirect call from
+sub_821652F8 (a virtual call in a game thread's loop, guest LR 0x82165598). The same NRO ran the title screen in the
+runs before and after it; not seen on the console or the PC. Recorded, not chased.

@@ -256,6 +256,9 @@ set(RENUT_SOURCES
     src/cpu/blur_microbench.cpp
     # kanelynch-nx (2026-12-04): Katamari's movie hook (src/cpu/katamari_wmv_ffmpeg.cpp, at Katamari's addresses) taken
     # out; Kane & Lynch's Movies\*.wmv player gets its own (docs/kanelynch-notes.md, "Movies").
+    # kanelynch-nx (2026-12-06): that player's hook, Culdcept's taken to Kane & Lynch's addresses (FFmpeg's WMV3 on the
+    # host; the installer's H.265 movies on NVDEC through nxvideo, below).
+    src/cpu/kanelynch_wmv_ffmpeg.cpp
     # katamari-nx: the native copies of hot game functions (banjo_hot_guest.cpp and its shards), from this game's PC
     # profile (docs/katamari-notes.md, "Hot functions"): src/cpu/hot/localized.txt and hand.txt.
     src/cpu/banjo_hot_guest.cpp

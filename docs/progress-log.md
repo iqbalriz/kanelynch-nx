@@ -56,3 +56,13 @@ One line per step, newest last. Times are local (the PC's clock).
 - 2026-12-06 01:xx: web installer (kanelynch-nx-installer c70a397): release 1.0.0-rc2, no shader making (the NRO carries them); full_node on the ISO + title update + DLC: check_zip OK, the 64 .opcm byte for byte the card's after fixing the Node encoder's application (handoff 11 section 4).
 - 2026-12-06 01:1x: pixel comparison on the title screen (the same PC build, Renut vs the emulated GPU, SMAA off): of 94,420 still pixels 11.5 % equal, 85.4 % within 1-4 levels, 50 above 16; Renut about 1 level brighter. Gameplay per-draw comparison not possible (no common frame).
 - 2026-12-06 01:3x: the final report written (kanelynch/out/FINAL_REPORT.md): what works, the near-exact table, media, next steps, handoffs 1-11, decisions.
+
+## 2026-12-06: movies (step 8)
+
+- The XMedia WMV9 wrapper found at Kane & Lynch's addresses; culdcept-nx's hook ported (app/src/cpu/kanelynch_wmv_ffmpeg.cpp,
+  mode 2 from GetData). devkitPro's switch-ffmpeg installed (the user: "okay you can download all the needed"), so the
+  Switch build has nxvideo (RENUT_NXVIDEO).
+- PC mode 2: FFmpeg bit-identical to the game's decoder (80 frames, 0 samples differ); mode 1 default.
+- Ryujinx: H.265 Attract01 (tools/hevc_movie.py and the installer page's) plays, 1,641 of 1,641 frames, software HEVC.
+- Installer: game.json "movies" (fraction 0.35, gop 120), its text; the browser's re-encode checked (PSNR 43.1 dB).
+- One Ryujinx boot abort (sub_821652F8's virtual call), not repeated: recorded.
