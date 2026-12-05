@@ -700,3 +700,78 @@ own play). rc1 differs from run 4's NRO only in two built-in keys (SMAA off): no
 
 Not done: the web installer page (step 10's second half): it waits on step 8's media work (the installer's game.json
 writers must match the PC tools), which needs switch-libopus, a download for the user's word.
+
+
+## Media (the request's step 8, 2026-12-05)
+
+**switch-libopus.** devkitPro's switch-libopus 1.3-2 installed with the user's word ("Yes, download it"):
+`pacman -S switch-libopus` (dkp-libs), giving portlibs/switch/lib/libopus.a. The first NRO after it still said "this
+build has no libopus" (Ryujinx emu_opcm1): sdk/src/filesystem/CMakeLists.txt decides REX_NO_OPUS at configure time,
+so the build had to configure again (touch that file); emu_opcm2 on had the decoder.
+
+**The census** (the disc's 5,592 MB; `game/`):
+
+| Files | Size | What | Done |
+|---|---|---|---|
+| XBox2_{Def,Fre,Ger,Ita,Spa}.str ("IOISNDSTREAM") | 2,847 MB | streamed sounds: kinds 20 / 26 16-bit big-endian PCM (dialogue mono 16 / 32 kHz with a "LIP " chunk first, ambiences, the level music 2-4 stereo stems interleaved = 4-8 channels); kind 21 XMA (about 210 MB in Def, 45 MB a language) | PCM to Opus (`.opcm`); XMA kept |
+| scenes/**/*.zip | 1,822 MB | the levels, deflate already (zlib-1 on a slice: 99.1-99.6 %) | kept |
+| Movies/*.wmv | 768 MB | 15 ASF, WMV3 1280x720 29.97 fps, 4.9-7.3 Mbit/s, WMA 2 audio | kept (below) |
+| scenes/**/*.WAV + .WHD | 386 + 19 MB | a scene's resident sounds; the WHD's records with flags 0x10000 lie in the WAV (248 MB, mono 16-bit big-endian); the localized _LS_ WAVs have none (kept) | PCM to Opus; WHD LZ4 (26 % on a slice) |
+| default.xex, xexp, xml | 13 MB | | kept |
+
+**The format.** `.opcm` (the base's opus_pcm.h). This port's SDK reads 4, 6 and 8 channels as stereo pairs
+(sdk/src/filesystem/opus_pcm.cpp: one decoder a pair, the packet table packets x pairs entries, packet p of pair s at
+p * pairs + s; the stream row unchanged, an old reader refuses such a stream). The writer is kanelynch-nx-installer's
+lib/opcm.js with lib/ioi.js (the engine's tables; documented there), and its PC twin test/opcm_ioi_node.mjs: the same
+writer with ffmpeg's libopus in place of WebCodecs, so the page and the PC tool write the same bytes from the same
+packets (the work order: "the installer's game.json writers must match the PC tools byte for byte").
+
+Decisions (the user: "optimized as much as possible because it will be running on switch"):
+- bit rates: a stereo pair 96 kbit/s (Kameo's choice), mono 48, speech at 16 kHz 40;
+- **CELT-only Opus** (application lowdelay). In application audio the encoder made hybrid (SILK + CELT) frames for
+  the speech, and the Switch's libopus 1.3 decodes a newer encoder's hybrid frames a sample late and 4-6 dB from that
+  encoder's own decode: emu_opcm2 matched the model at 3-13 dB on every hybrid sound and 73-105 dB on every CELT one.
+  CELT-only costs 14 MB (907 -> 921 MB). Handoff 11 for the base and the other ports;
+- a sound whose byte order reads unclear (noise-like ambiences, 463 in Def) is taken big-endian: 4,504 of the 4,513
+  clear ones are; one that reads clearly little-endian stays as it is;
+- each sound's rate given as the nearest standard one (the dialogue's 32,003-32,181 Hz as 32,000: the samples are the
+  same; one resampling filter);
+- byte ranges shared by two entries (the same sound under two names) are encoded once;
+- the "LIP " chunk's bytes are kept: the PCM starts 32 bytes past 16 + L, on an even byte of the entry.
+
+**Sizes** (decimal MB; test/opcm_ioi_node.mjs, every byte the .opcm keeps compared with the original):
+
+| File | Before | After |
+|---|---|---|
+| XBox2_Def.str | 1,381.3 | 399.9 (2,119 sounds as Opus; 285.2 MB kept as it was: XMA, headers, LIP, padding) |
+| XBox2_Fre / Ger / Ita / Spa.str | 351.1 / 375.2 / 371.9 / 367.6 | 95.3 / 98.3 / 100.9 / 100.9 |
+| 143 scene WAVs (84 with no PCM record, kept) | 343.6 | 125.5 |
+| all | 3,190.2 | 921.0 (-2,269 MB) |
+
+The game folder goes from 5,592 to about 3,323 MB (the WHD LZ4 adds about 14 MB more; the movies, below, not done).
+Encoding on this PC: 169 s for XBox2_Def.str, 70-74 s a language file, about 10 min in all (8 ffmpeg jobs).
+
+**Checked in Ryujinx** (emu_opcm3: the Switch NRO with libopus 1.3, a test game folder of hard links with the
+.opcm files in place of their originals (tools/make_test_game.py; the master copy untouched), opus_pcm_dump on;
+the first mission for 7 minutes): what the game read compared with a model of the reader (test/opcm_model_check.mjs:
+the same packets decoded by ffmpeg, the pre-skip dropped, resampled back by the same filter):
+- XBox2_Def.str: 131 ranges, median 106.8 dB, worst 71.6 dB (the 4-channel music, 18.9 M samples read); 2-channel
+  78.8 dB; 151 stored ranges read, every byte the original's;
+- KaneAndLynch.WAV: 98 sounds, median 106.3, worst 59.1 dB; M01A_Main.WAV: 405 sounds, median 103.0, worst 48.8 dB;
+  every stored byte the original's.
+(tools/opcm_compare.py compares with the original instead: Opus is perceptual, 10-20 dB waveform SNR; lag 0.)
+
+**Not measured: the decode cost on the console, and listening.** The console test needs the .opcm files on the card
+with the originals moved aside (a plain NAME beside NAME.opcm wins); sys-autopilot (tools/autopilot.py) can upload
+but not move or delete, and the request keeps deletions on the card to the user. Ryujinx's timing is not the
+console's (the request). For the user: copy `..\game_opcm` (hard links; the game's data, never shared) over
+game_root on the card, or let a 3.3 GB upload into a second folder (game_data_root) run (~35 min).
+
+**The movies: not done.** The hook needs the game's XMedia WMV9 wrapper (as Culdcept's / Banjo's: decode, get output,
+flush, destroy, GetData). The WMV9 decoder's FourCC checks are at sub_827FC450, sub_827FC798, sub_82809020 and
+sub_828396E0 ('WMV1'-'WMV3', 'WMVA', 'WMVP', 'WMVR'); the wrapper is not identified yet (no Culdcept or Banjo
+generated code on this PC to match against). On the Switch the H.265 needs nxvideo, which needs devkitPro's
+switch-ffmpeg (with nvtegra): not installed, a download for the user's word. Estimate at the doc's 35 % of the video
+bitrate: 768 -> about 290 MB.
+
+**Packing.** Only the WHDs pack (game.json lz4: scenes/*.whd); the zips, movies and xex are compressed already.
