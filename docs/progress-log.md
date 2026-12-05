@@ -1,1 +1,51 @@
+# kanelynch-nx progress log
+
+One line per step, newest last. Times are local (the PC's clock).
+
+- 2026-12-04 17:5x: disc extracted (394 files, 5.5 GB), title update #2 and the DLC "The Dope Bag" extracted.
+- 2026-12-04 18:0x: repo created from a copy of the base (24,451 files), first commit.
+- 2026-12-04 18:1x: PC toolchain scripts adapted to this PC; host SDK (code generator) build started.
+- 2026-12-04 18:2x: Katamari's codegen lists cleared; Kane & Lynch's renut_config.toml (safe keys, no diet).
+- 2026-12-04 19:xx: codegen clean with the title update (3 tail-jump functions bounded; 225 functions from the sweeps, 1
+  callback by hand); setjmp / longjmp set; switch_check clean.
+- 2026-12-04 20:xx: Katamari's pieces taken out (movie hook, stage diagnostic, hand natives, DLC list, tomls, PGO
+  profiles, dist folder, icon); Renut's Katamari hooks off by default; post_codegen.py in full (exit 0); Ryujinx data
+  folder `ryu-data\kanelynch` made and the run scripts pointed at it; first PC build started (RENUT=OFF).
+- 2026-12-04 21:xx-23:xx: first PC build and boot (emulated GPU): title screen, main menu, first mission loading;
+  `vspltw` UIMM fix (handoff 1), `extra_instructions` for `ldbrx`, the shader scan (318 containers), the dxc shim.
+- 2026-12-05 00:xx: Glacier's stack-copying coroutines on host fibers (`src/kanelynch_coroutines.cpp`, a
+  `ppc_longjmp` hook in the pch template: handoff 2; guest_fibers.cpp's physical-heap reads: handoff 3). PC run
+  `coro5`: **gameplay** in the first mission, 300 s, no crash.
+- 2026-12-05 01:xx: Renut's hooks remapped to Kane & Lynch's D3D (311 registered), the device layout zones applied,
+  the hook argument registers checked (280 as the signature, the rest by hand); first Renut boots: title screen
+  and a stop after START (`hang1`-`hang6`, wait dump and host stacks).
+- 2026-12-05 02:xx: the stop traced to the loading movie's audio decode failing, also on the emulated GPU: a second
+  post_codegen run over a processed tree (stale leaf dead-store decisions). Fresh codegen + one post_codegen: fixed
+  (`emu10`). Then guest physical memory ran out under Renut at the first mission (`renut2`): record heap 64 -> 16 MB;
+  `renut4`: **Renut on Vulkan into the first mission**, 150 s; most gameplay draws still lack a host shader.
+- 2026-12-05 02:4x: shader translator: Kane & Lynch's vertex input rows and COLOR2-4 interpolators, every shader
+  translates; `renut5`: the first mission draws as on the emulated GPU. Commit 000b5913.
+
+- 2026-12-05 08:xx: built_ptr_scan clean (the one known non-callback). The CG-13 census runs stopped at the first
+  mission: KeBugCheck(0xF5) from the game's Direct3D, reached through its DrawIndexedVerticesUP (sub_8259BA98), which
+  Renut did not hook. Hooked (constants of D3D9LTCG's form), codegen + one post_codegen, build. `cg13_gameplay2`
+  (300 s): no stop; docs/kanelynch-near-exact.md (CG-13 not clean: 25 of 29 windows, the user's decision; d3d.h's
+  layout confirmed by the delta guard; snapshot verify 0 of 103,375 differ); app/indirect_promotions.txt (436 sites).
+- 2026-12-05 09:xx: the user: BLUR_FPCR_ONE_MODE stays ON for the Switch. Step 2: the entry census none; the exit
+  census 296 reads, all value-independent (traps): the liveness ABI stays on.
+- 2026-12-05 10:xx: step 3 (the native deko3d renderer): this game's census (docs/kanelynch-notes.md: all direct draws, no recorded command buffers, ~360 draws a frame, no depth-only shadow pass), late input off (the game reads the pad on another thread), SMAA after pixel shader 67B9D86E2FA2A83F, MSAA 1 until the user decides; the tomls rewritten for this game. deko3d tools built here without downloads; 338 shaders, 0 failed; the NRO built (deko3d only; Opus optional: switch-libopus is not installed). The Switch build takes the title update from update_root next to the NRO (update_data_root is read before the toml loads).
+- 2026-12-05 11:xx: step 4: the Switch NRO in Ryujinx (`emu_switch1`, 480 s) boots to the first mission on deko3d; SMAA every frame; the scenes match the PC by eye; snapshot verify 0 differ but one window (device +0x2FEB, a byte no Renut code reads). The title update from update_root next to the NRO.
+- 2026-12-05 12:xx: the user left every decision to me, asking for the lightest Switch build (MSAA off). Step 5: the three enhancement keys already on, tags_check moot (no recorded command buffers); stereo kept exact (a console A/B). Step 6: 156 machine copies from a Ryujinx stack profile; PC verify 186 M calls, 0 differences; poison_dead plays normally; Switch NRO rebuilt.
+- 2026-12-05 14:xx: the console via sys-autopilot (tools/autopilot.py; sys-botbase froze it). First console run: handheld clocks, 30 fps in most of the first mission, 26.6-28.8 fps in its heaviest stretch (GPU 20-30 ms). ~95,000 emulated reads a second (watched pages read by two game workers and the XMA decoder): a census key added for the next console run.
+- 2026-12-05 14:2x: the census run on the console: the emulated reads are the game's own read-only data (two MmSetAddressProtect calls, 18 MB, read by its audio mixer and the XMA decoder; 0 unwatched). guest_readonly_as_readwrite (exact, on in the Switch defaults); PC checked; NRO built.
+- 2026-12-05 14:4x: console_run3 with guest_readonly_as_readwrite: emulated reads 0 (from ~76,000/s), CPU total 224 % -> 155 %, the first mission's heavy stretch 29.3-30 fps (from 26.6-28.8). The rest of the frame there is GPU.
+- 2026-12-05 15:0x: the console GPU profile run blocked (A failed; another session took the console). 353 machine copies added from the console profile; the heap bit search skips used runs (exact, 240x on a full heap; handoff 10); the sub_8293BD98 hand native deferred (the heavy stretch is GPU-bound).
+- 2026-12-05 15:4x: verify_bulk3 (509 copies): no sound and a quit at 100 s; bisected to sub_825AF8D0 (a spin-wait lock release); it, sub_825AF798 and sub_82148A28 (a NaN sign difference) kept out: 506 copies, rebuilt.
+- 2026-12-05 16:2x: 506 copies: verify_bulk4 0 differences (165 M calls, all 506 reached), poison3 clean; Switch NRO building.
+- 2026-12-05 17:0x: Ryujinx (docked) bad_alloc at 7 min with the docked 972-1080 render: the heap in pieces (emu_mem1: 2275 MB taken, 744 MB free); docked at 720 lines (emu_mem2: 1681 MB, 159 MB free, no crash): the Switch default now. NRO rebuilt.
+- 2026-12-05 17:2x: console_run4 (506 copies, heap search, docked 720): 30 fps through the mission, GPU 18.5-28 ms; the allocating thread 8 % -> 1 %; GPU frame 24.6 ms (game draws 16.2, resolves 3.3, SMAA 1.6). SMAA off by default (the 360 has none). NRO rebuilt.
+- 2026-12-05 17:3x: rc1 package (builds/2026-12-05_1720_rc1) made and put on the card with the play toml; step 7 recorded (only BLUR_FPCR_ONE_MODE on).
+- 2026-12-05 19:xx: step 8 media: switch-libopus 1.3 installed (the user's yes); the PCM sound of the .str files and scene WAVs as Opus (.opcm; 4-8 channel music as stereo pairs, SDK reader extended): 3,190 -> 921 MB; CELT-only after Ryujinx showed libopus 1.3 decodes hybrid frames differently; emu_opcm3: the game's reads match the model at a median 103-107 dB. kanelynch-nx-installer made (game.json, lib/ioi.js). Movies not done (needs switch-ffmpeg, the wrapper hook); console listening and decode cost not measured (the card needs the originals moved aside).
+- 2026-12-05 19:3x: console: the Opus sound works ("yes it works now") after the libopus NRO replaced rc1 (rc1 has no libopus: every .opcm read as silence, the voices first noticed). Decode cost not measured yet.
+- 2026-12-05 19:5x: console_opcm1: the Opus sound costs 7.7 % of one core on the streaming thread in gameplay (decode 2.9 %, resample 4.1 %), 30 fps held; the longest read 116 ms (1.04 s inside the level load). opus_pcm_log now also prints every 10 s.
 - 2026-12-05 20:1x: the resampler per channel count (bit-identical, PC test): console_opcm2: resampling 40.7 -> 19.8 ms a second (99.8 -> 49.2 ms a MB), the Opus reads 7.7 -> 5.6 % of a core; the level load's sound 3.4 -> 2.5 s.
