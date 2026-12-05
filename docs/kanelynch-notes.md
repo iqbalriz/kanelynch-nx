@@ -312,3 +312,30 @@ captured in the run and go into the next build).
   captured; the first mission's 135 s frame matches the emulated GPU's (`coro5`) at the same moment, the game's own blur
   included. A pixel comparison (RenderDoc, the same frame on both renderers) is still to do.
 
+
+
+## The stop at the first mission: DrawIndexedVerticesUP (2026-12-05 08:xx)
+
+- The CG-13 census runs (`cg13_gameplay`, `cg13_dbg`, `cg13_nowork`, `cg13_bare`) and a plain run like `renut5`
+  (`plain6`, the same binary) all stopped at the first mission's load, about 66 s in: Windows reported 0x80000003 in
+  rexruntime.dll at `rex::debug::Break` (llvm-symbolizer, C:/Program Files/LLVM/bin). With `--log_level=debug` the
+  line before is `*** STOP: 0x000000F5`: the game called KeBugCheck(0xF5). `renut4` / `renut5` had passed the same
+  point, so it depends on timing (whatever vertex shader is bound at that draw); taking the census keys out one by one
+  did not change it.
+- The guest caller: sub_825A78A0 (Direct3D's draw validation) calls KeBugCheck(245) when device +0x34C0 is 0 (the
+  export count: no BeginExport pending, `kExportCount` in d3d_native_state.cpp) and the bound vertex shader has flag
+  0x10 at +872 (memexport). Of its four callers, BeginVertices (sub_8259B0C8), DrawVertices (sub_8259BB18) and
+  DrawIndexedVertices (sub_8259BF00) are Renut's hooks; the fourth, at 0x8259B678, is in sub_8259B5B0, the game's
+  BeginIndexedVertices, whose only caller is sub_8259BA98: **D3DDevice_DrawIndexedVerticesUP**, which the remap had left
+  unhooked ("not found in either table"). So those draws ran the game's own Direct3D over Renut's device state: never
+  drawn by Renut, and sometimes stopped by its validation.
+- sub_8259BA98 is D3D9LTCG's form for its one caller (bl at 0x821DE9F4): it reads r3, r6 (NumVertices), r7
+  (IndexCount), r8 (pIndexData) and r10 (pVertexStreamZeroData) only; PrimitiveType 4, BaseVertexIndex 0, index format
+  1 (16-bit) and stride 28 are constants inside it. Hooked with Renut's D3DDevice_DrawIndexedVerticesUP_hook
+  (hooks/draw.cpp, BANJO_RENUT_HOOK_RAW(sub_8259BA98)); then codegen.ps1 and one post_codegen.py (the caller now calls
+  sub_8259BA98, not `__imp__`), a full build.
+- `cg13_gameplay2` (300 s, all census keys and the submit worker): no stop; Kane in control at 285 s.
+- tools/census_sites.py also looks for this PC's llvm-symbolizer (C:/Program Files/LLVM/bin).
+- built_ptr_scan (2026-12-05, after the codegen of 02:0x): 1 candidate, 0x82200004, the copy loop's `addi r11,r11,4`
+  already turned down on 2026-12-04 (overrides.toml): nothing to register.
+- The census and its verdicts: docs/kanelynch-near-exact.md.

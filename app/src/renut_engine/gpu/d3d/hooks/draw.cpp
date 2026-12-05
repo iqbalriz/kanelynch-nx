@@ -655,7 +655,17 @@ BANJO_RENUT_UNHOOKED_HOOK(sub_824DA9C0, D3DDevice_DrawIndexedTessellatedVertices
 BANJO_RENUT_HOOK_RAW(sub_8259B568) {
   D3DDevice_DrawVerticesUP_hook(ctx.r3.u32, 6, ctx.r5.u32, ctx.r6.u32, 44);
 }
-BANJO_RENUT_UNHOOKED_HOOK(sub_8263F2B8, D3DDevice_DrawIndexedVerticesUP_hook);  // D3DDevice_DrawIndexedVerticesUP  // katamari-nx: not hooked (D3DDevice_DrawIndexedVerticesUP: no counterpart found (sig 0.32))
+// kanelynch-nx (2026-12-05): Kane & Lynch's D3DDevice_DrawIndexedVerticesUP (sub_8259BA98) is D3D9LTCG's form for its
+// one caller (the bl at 0x821DE9F4: `li r4,4; li r5,0; li r9,1; stw r25,84(r1)`). It reads r3 (device),
+// r6 (NumVertices), r7 (IndexCount), r8 (pIndexData) and r10 (pVertexStreamZeroData) only; it calls the game's
+// BeginIndexedVertices (sub_8259B5B0, no other caller) with PrimitiveType 4, BaseVertexIndex 0, index format 1 and
+// stride 28 as constants (`li r4,4; li r5,0; li r8,1; li r9,28`), copies NumVertices * 28 vertex bytes and IndexCount
+// 16-bit indices, and stores device +13444 at +48 (the inline EndIndexedVertices). Left to the game's code, the draw
+// was not drawn and the game's own validation in sub_825A78A0 could stop it with KeBugCheck(0xF5) (a memexport vertex
+// shader bound outside BeginExport / EndExport: device +0x34C0 is 0), at the first mission (cg13_* runs).
+BANJO_RENUT_HOOK_RAW(sub_8259BA98) {
+  D3DDevice_DrawIndexedVerticesUP_hook(ctx.r3.u32, 4, 0, ctx.r6.u32, ctx.r7.u32, ctx.r8.u32, 1, ctx.r10.u32, 28);
+}
 BANJO_RENUT_HOOK(sub_8259B0C8, D3DDevice_BeginVertices_hook);  // D3DDevice_BeginVertices  // katamari-nx: N&B sub_821FBD30, signature 0.87 (next 0.70)  // kanelynch-nx: Katamari sub_824D92B8, XDK 2.0.6534 signature lead
 // asura-nx: HRESULT D3DDevice_BeginIndexedVertices(D3DDevice*, D3DPRIMITIVETYPE, INT BaseVertexIndex, UINT NumVertices,
 //     UINT IndexCount, D3DFORMAT IndexDataFormat, UINT VertexStreamZeroStride, void **ppIndexData, void **ppVertexData):

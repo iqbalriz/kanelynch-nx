@@ -26,3 +26,8 @@ One line per step, newest last. Times are local (the PC's clock).
 - 2026-12-05 02:4x: shader translator: Kane & Lynch's vertex input rows and COLOR2-4 interpolators, every shader
   translates; `renut5`: the first mission draws as on the emulated GPU. Commit 000b5913.
 
+- 2026-12-05 08:xx: built_ptr_scan clean (the one known non-callback). The CG-13 census runs stopped at the first
+  mission: KeBugCheck(0xF5) from the game's Direct3D, reached through its DrawIndexedVerticesUP (sub_8259BA98), which
+  Renut did not hook. Hooked (constants of D3D9LTCG's form), codegen + one post_codegen, build. `cg13_gameplay2`
+  (300 s): no stop; docs/kanelynch-near-exact.md (CG-13 not clean: 25 of 29 windows, the user's decision; d3d.h's
+  layout confirmed by the delta guard; snapshot verify 0 of 103,375 differ); app/indirect_promotions.txt (436 sites).
