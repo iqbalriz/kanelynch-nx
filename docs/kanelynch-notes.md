@@ -684,3 +684,19 @@ targets are single-sampled (the 360 shows no anti-aliasing), so SMAA changes the
 
 **Decision: no further GPU work for now.** With SMAA off the heaviest frame measured is ~26.5 ms of the 33.3 ms
 budget at handheld clocks; the game holds its 30 fps cap. What remains is the game's own shading.
+
+## The rc1 package (2026-12-05)
+
+`..\builds\2026-12-05_1720_rc1` (tools/package_switch.ps1, rewritten from Katamari's for this game): the NRO of
+commit 5fa4f7a6 (70.1 MB, md5 74fdfd6d055a24fbd8afdd53306b882e: 506 copies, the read-only fix, the heap search,
+docked 720, SMAA off), kanelynch.toml (dist's renut_play.toml: diagnostics off), configs/ (renut.toml with the log, the
+stack profiler and the GPU profile; renut_play.toml; renut_ab.toml with 30 s halves and target 1, a Vulkan-only key, as
+the do-nothing control), kanelynch-nx.elf, source_5fa4f7a663ec.tgz, README.txt (dist/switch/README.txt: the SD layout,
+update_root required, how to take a console profile), PACKAGE_NOTES.txt (what to test). No game data.
+
+The NRO, kanelynch.toml and configs/ were put on the console's card (sdmc:/switch/kanelynch-nx; game_root and
+update_root already there), replacing run 4's test toml (its input script would have pressed buttons in the user's
+own play). rc1 differs from run 4's NRO only in two built-in keys (SMAA off): no console run of rc1 itself yet.
+
+Not done: the web installer page (step 10's second half): it waits on step 8's media work (the installer's game.json
+writers must match the PC tools), which needs switch-libopus, a download for the user's word.

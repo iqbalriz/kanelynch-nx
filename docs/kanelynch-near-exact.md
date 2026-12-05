@@ -90,3 +90,17 @@ Ryujinx run (step 4) compares against the PC at the same moments.
 
 **Decided (the user, 2026-12-05): keep `BLUR_FPCR_ONE_MODE` ON for the Switch build.** If the Ryujinx comparison
 (step 4) or a later scene's census shows a difference that traces to a site here, it comes back to the user.
+
+## Step 7: which switches are on (2026-12-05)
+
+**On:** `BLUR_FPCR_ONE_MODE` only (the user's decision, above). **Off, every other not-exact switch (a-l)**, the
+Switch build exact apart from that one:
+- a. near-exact #1, #17, #5 had clean censuses (0 in every window), #2, #41, #42 did not. The clean three were not
+  turned on: with the read-only fix (docs/kanelynch-notes.md) the game holds its 30 fps cap through the first mission
+  at handheld clocks and the heavy stretch's limit is the GPU (18.5-28 ms a frame, render thread 9-14 ms, game thread
+  under it), so a CPU saving would not show, and each needs a build, a PC verify, Ryujinx and a console A/B.
+- b, c, d, e, f, i, j, k, l: not built. e (loose barriers) is off in the build (`SSASR_NON_EXACT` OFF), and
+  tools/find_self_loops.py on the rc1 ELF finds 0 self-branches in recompiled functions.
+- g (relaxed floats) and h (the denormal flush) stay off: their censuses are not clean, and g changes results by more
+  than one ulp.
+These come back if a console profile shows the CPU as the limit (a later chapter, docked play).

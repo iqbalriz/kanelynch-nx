@@ -44,3 +44,4 @@ One line per step, newest last. Times are local (the PC's clock).
 - 2026-12-05 16:2x: 506 copies: verify_bulk4 0 differences (165 M calls, all 506 reached), poison3 clean; Switch NRO building.
 - 2026-12-05 17:0x: Ryujinx (docked) bad_alloc at 7 min with the docked 972-1080 render: the heap in pieces (emu_mem1: 2275 MB taken, 744 MB free); docked at 720 lines (emu_mem2: 1681 MB, 159 MB free, no crash): the Switch default now. NRO rebuilt.
 - 2026-12-05 17:2x: console_run4 (506 copies, heap search, docked 720): 30 fps through the mission, GPU 18.5-28 ms; the allocating thread 8 % -> 1 %; GPU frame 24.6 ms (game draws 16.2, resolves 3.3, SMAA 1.6). SMAA off by default (the 360 has none). NRO rebuilt.
+- 2026-12-05 17:3x: rc1 package (builds/2026-12-05_1720_rc1) made and put on the card with the play toml; step 7 recorded (only BLUR_FPCR_ONE_MODE on).
