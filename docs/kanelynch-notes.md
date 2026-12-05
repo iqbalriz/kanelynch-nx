@@ -853,3 +853,17 @@ shutdown" at HOME, X, A (the instrumented NRO's last dump; the optimised NRO's r
 (it now takes BUILD_DIR and CMAKE_EXTRA from the environment; add `-DBANJO_PGO_DIR_IN_PLACE=E:/klpgo/pgo-inplace`, a
 copy of pgo-inplace/ without a space, if the path with the space gives trouble). Train again after a change to the draw
 path or the copies (docs/building.md).
+
+
+## The rc2 package (2026-12-06)
+
+`..\builds\2026-12-06_0016_rc2` (tools/package_switch.ps1 -Name rc2 -Build E:\klpgo\use1; -Build may now be an absolute
+folder): the PGO + LTO NRO measured in console_pgo1, byte for byte (79,743,173 bytes, sha256 dcea0f71...,
+md5 f15aa3c79d68ac1657fb51789966b8a0), its ELF, kanelynch.toml (dist's renut_play.toml, the same as the user's card
+toml), configs/, source_5f010c77a826.tgz, README.txt, PACKAGE_NOTES.txt (what is new since rc1, what to test). No game
+data (the source archive's only .wav files are FFmpeg's and SDL's own test samples).
+
+Decision: the game shaders stay inside the NRO, as in rc1 and the measured NRO (BANJO_RENUT_RELEASE_SHADERS OFF). The
+release-shaders form needs deko3d_glsl.bin made from the player's files (tools/make_release.py, the installer page,
+not done) and would be a build never run on the console. The NRO is already on the card (since console_pgo1), with the
+user's own toml.
