@@ -51,6 +51,10 @@ uint32_t AnisotropyCap();
 // banjo-nx (2026-10-28, GPU block): dynamic resolution's keys (render/surfaces.cpp).
 bool DynamicResolutionOn();  // either mode's (rr6-nx 2026-11-22)
 bool DynamicModeOn(bool docked);  // rr6-nx (2026-11-22): banjo_renut_dynamic_resolution_handheld / _docked, as set now
+// kanelynch-nx (2026-12-06, kanelynch_coop_dynamic_resolution): a split-screen frame (render/draw.cpp, its clears), and
+// whether one was seen in the last 2 s.
+void NoteSplitScreen();
+bool SplitScreenRecent();
 int32_t DynamicHeight(bool docked, bool high);  // the range's ends, as set (not rounded)
 double DynamicGpuMs();  // banjo-nx (2026-10-28): a decimal key (34.5)
 double DynamicUpSeconds();  // banjo-nx (2026-10-28): banjo_renut_dynamic_up_s (1 s)

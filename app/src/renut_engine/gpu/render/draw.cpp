@@ -2,6 +2,7 @@
  * @file    gpu/render/draw.cpp
  */
 #include "renut_engine/gpu/render/draw.h"
+#include "renut_engine/gpu/render/graphics_options.h"  // kanelynch-nx: NoteSplitScreen
 #include "renut_engine/gpu/render/oob_triangles.h"  // ssasr-nx (ssasr_oob_triangles; port 394)
 #include "renut_engine/gpu/render/texture_layout.h"  // ssasr-nx (2026-11-28): TiledOffset2D (small readbacks)
 #include "renut_engine/gpu/stage_census.h"  // blur-nx (2026-11-17, the Renut audit's census)
@@ -23518,6 +23519,7 @@ void ClearTargetsLocked(const u32 *target_words, const float *viewport, u32 flag
       vx2 = int32_t(targets.width);
     else if (screen_kept && targets.width > targets.guest_width && vx2 > int32_t(targets.guest_width) &&
              vx2 < int32_t(targets.width)) {
+      NoteSplitScreen();  // kanelynch-nx (2026-12-06): kanelynch_coop_dynamic_resolution
       static uint32_t logged = 0;
       if (LogLimited(logged, 4))
         RGPU_INFO("[renut] clear kept to its viewport {} {} {} {} in a {}x{} target of {}-wide tiles "

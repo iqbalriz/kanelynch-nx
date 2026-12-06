@@ -3,6 +3,8 @@
  */
 #include "renut_engine/gpu/render/graphics_options.h"
 
+#include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <string>
 
@@ -115,6 +117,11 @@ REXCVAR_DEFINE_STRING(renut_post_process_precision, "High", "Nuts&Bolts/Graphics
                       "console's 8 bits (faint glow shows as blobs sliding over dark areas), High "
                       "uses 16 bits.")
     .allowed({"Game", "High"});
+
+REXCVAR_DEFINE_BOOL(kanelynch_coop_dynamic_resolution, true, "Kane & Lynch",
+                    "Handheld dynamic resolution (3D 540-720 lines, lower only while the GPU is behind) during the "
+                    "co-op split screen, whatever banjo_renut_dynamic_resolution_handheld says. One player: unchanged. "
+                    "false: the split screen at the handheld key's setting");
 
 namespace renut::gpu {
 
@@ -256,10 +263,29 @@ static void DynamicLegacyOnce() {
       rex::cvar::SetFlagByName(key, on);
   }
 }
+// kanelynch-nx (2026-12-06, the user: "Lower resolution in co-op"): the co-op split screen on the console at stock clocks
+// is at or over a 33 ms frame in every stage (console_coop2 / console_coop3: the game's two threads, Renut's render
+// thread, and in its heavy scenes the GPU, 29-37 ms). Handheld dynamic resolution (540-720 lines, lower only while the
+// GPU's time is over banjo_renut_dynamic_gpu_ms) is then on while the split screen is: its clears (kanelynch_clear_
+// viewport_screen's, twice a frame) were seen in the last 2 s. One player: as before (pixel-identical).
+namespace {
+std::atomic<int64_t> g_split_screen_ns{0};
+int64_t NowNs() {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+}  // namespace
+void NoteSplitScreen() { g_split_screen_ns.store(NowNs(), std::memory_order_relaxed); }
+bool SplitScreenRecent() {
+  const int64_t at = g_split_screen_ns.load(std::memory_order_relaxed);
+  return at != 0 && NowNs() - at < int64_t(2'000'000'000);
+}
 bool DynamicModeOn(bool docked) {
   DynamicLegacyOnce();
-  return docked ? REXCVAR_GET(banjo_renut_dynamic_resolution_docked)
-                : REXCVAR_GET(banjo_renut_dynamic_resolution_handheld);
+  if (docked)
+    return REXCVAR_GET(banjo_renut_dynamic_resolution_docked);
+  return REXCVAR_GET(banjo_renut_dynamic_resolution_handheld) ||
+         (REXCVAR_GET(kanelynch_coop_dynamic_resolution) && SplitScreenRecent());
 }
 bool DynamicResolutionOn() { return DynamicModeOn(false) || DynamicModeOn(true); }
 int32_t DynamicHeight(bool docked, bool high) {
