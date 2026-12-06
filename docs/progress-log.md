@@ -69,3 +69,4 @@ One line per step, newest last. Times are local (the PC's clock).
 - rc3 packaged (builds/2026-12-06_0154_rc3): rc2's PGO profile, the movie hook, nxvideo; the installer's release 1.0.0-rc3.
 - H.265 movies for the user's console test: builds/2026-12-06_0154_rc3/H265_MOVIES (all 15 by tools/hevc_movie.py, NVENC, 0.35 of the bitrate: 733 -> 262 MB; each movie_check.mjs OK, PSNR Y 38.1-52.4 dB average, Attract02's the lowest). Not in git (game data).
 - 2026-12-06, the console (the user, rc3 with the H.265 movies on the card): "i tested it and the movies is normal". NVDEC's path works on the hardware; no decode times collected.
+- The user's docked-clock video: the explosion's drop to ~10 fps is one CPU thread (GPU 10-14 % busy); out/console_prof_spike.toml made for a profile of it.

@@ -1033,3 +1033,13 @@ is now this NRO (1.0.0-rc3, sha256 a9c212de...). The console: not run yet (the u
 
 Console (2026-12-06, the user, rc3 with the 15 H.265 movies of builds/2026-12-06_0154_rc3/H265_MOVIES): "i tested it and
 the movies is normal". The movies' step is done; NVDEC's time a frame was not logged (renut.toml not used).
+
+## Docked clocks and the police car's explosion (2026-12-06, the user's video)
+
+The user tried Reverse-NX's fake docked with the GPU at 768 MHz (rc3): "performanya sepertinya kurang lebih sama aja".
+Their 20 s video of the junkyard (Status Monitor overlay): 30 fps until the police car comes through the wall and
+explodes, then ~2-3 s at 19.6, 12.3, 9.9, 11.8, 23.3 fps. In those seconds the GPU is 10-14 % busy at 768 MHz and the
+RAM load falls (26 to 15 %), while one CPU core is at 94-100 % (the other shown 33-58 %), CPU 1020 MHz. So the drop is
+one game thread's CPU work (the GPU waits for it), and docked mode cannot help: the Switch's CPU runs at 1020 MHz docked
+or not. Next: out/console_prof_spike.toml (the 2 ms sampler, a report for each frame over 70 ms) on this scene, to see
+what that thread does in the explosion (debris, physics, particles, or loading).
