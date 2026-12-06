@@ -1075,3 +1075,11 @@ still generated code, over ~1,450 functions (top 40: 6.4 %, top 200: 11.4 %); th
   properly (they had only had direct_calls.py --redo, against the rule of handoff 6).
 - Next: the PGO training build (E:\klpgo\gen1), the user's training session through the fight and the explosion,
   then the use build and a console comparison with console_spike1.
+
+## 2026-12-06: PGO retrain with the fight and the explosion (pgo2)
+
+- Training: two sessions of the instrumented bulk6 build (E:\klpgo\gen1, 810 copies), banjo_pgo_2 and banjo_pgo_3.stream, merged with --all into E:\klpgo\pgo-inplace (596 .gcda, summary runs = 2) and copied to pgo-inplace/ in the repo (the rc3 profile is in E:\klpgo\pgo-inplace_rc3). The use build (E:\klpgo\use1, 83,753,157 bytes, sha256 d0aeea0c...) has no profile mismatch (the four "mismatching definition" lines are LTO notes on the Vulkan headers). Ryujinx emu_use6: title screen, no crash. Kept in builds/2026-12-06_1400_pgo2 (NRO and ELF).
+- Console run console_use6 (handheld, CPU 1020 MHz, GPU 460.8 MHz, the profiler toml; the user's toml restored after, sha256 checked): the explosion still drops to about 10 fps (the user). The worst 10 s window: 71 frames over 45 ms, 4191 ms in total, 25.1 fps on average.
+- During those hitches the main thread is 82 % in game code spread over hundreds of functions, about 12 % waiting (the semaphore in sub_828B6460, waits in sub_8218D850), 1 % making coroutine fibers. The 30 s reports have the same flat profile as console_spike1 (sub_8293BD98 5 %, sub_82303D00 3 %, sub_821A6AC8 3-4 %).
+- Conclusion: the explosion is the game's own work on one core; it scales with the CPU clock (the user: 1785 MHz gives about 20 fps, twice 1020 MHz). 30 fps at 1020 MHz would need the game code about 3x faster; machine copies and PGO give a few percent, which this scene does not show. No single function is worth a hand native (the largest is 5 %).
+- Seen in passing, not done: each Glacier coroutine gets a new 2 MB host stack that is zero-filled (std::vector resize in Fiber::Create, sdk/src/core/fiber_switch.cpp), about 17 per second, more in fights; a pool of stacks would remove that work (about 1 % of the main thread in the hitches).
