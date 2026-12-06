@@ -36,6 +36,7 @@
 #include "renut_engine/gpu/d3d/d3d_native.h"  // banjo-nx (2026-11-23): TileCount, Flags (banjo_renut_tile_twin_merge)
 #include "renut_engine/gpu/guest/guest_memory.h"
 #include "renut_engine/gpu/log.h"
+#include "renut_engine/gpu/render/draw.h"  // kanelynch-nx (2026-12-07): kDeviceOwnDeclarationBegin / End
 #include "renut_engine/gpu/render/surfaces.h"  // blur-nx (2026-11-10, port 76; its key 215): StackHeaderSet
 #include "renut_engine/gpu/backend/render_thread.h"
 #include "renut_engine/gpu/banjo_renut_tuning.h"
@@ -1719,6 +1720,68 @@ constexpr TouchBitTable MakeTouchBitTable() {
 constexpr TouchBitTable kTouchBit = MakeTouchBitTable();
 static_assert(std::popcount(kTouchBit.short_bits & kReadTouchBits) <= 1);
 
+// kanelynch-nx (2026-12-07, for the base; renut_marked_deltas_own_declaration): the XDK's SetFVF is guest code (no
+// hook, no setter mark). It builds its declaration inside the device (render/draw.h kDeviceOwnDeclarationBegin / End,
+// culdcept-nx's port 213), writes the FVF word next to it, and points the declaration word at it with plain stores.
+// The marked compare's check then found a chunk that changed with no mark (Kane & Lynch: +0x2FC0, about a minute into
+// every run) and turned the marked compare off for the rest of the run, so every later draw compared the whole device.
+// Now those chunks (the declaration's and the declaration word's) count as tagged while the declaration word points at
+// the device's own declaration, and for the rest of the run once it has (a SetVertexDeclaration can follow a SetFVF
+// before any draw: the bytes changed while another declaration was bound). A check that finds a change only in them
+// before that turns this on rather than the marks off. Exact: more chunks compared, never fewer.
+REXCVAR_DEFINE_BOOL(renut_marked_deltas_own_declaration, true, "Renut",
+                    "The marked device compare (ssasr_renut_host50 #2) also compares the device's own vertex "
+                    "declaration (the XDK's SetFVF writes it with no setter mark) once a draw has used it, instead of "
+                    "turning the marked compare off at the first such change. false = as before")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+constexpr uint64_t MakeOwnDeclarationBits() {
+  uint64_t m = 0;
+  for (u32 b = 0; b < 64; ++b) {
+    const u32 i = TouchBitChunk(b);
+    if (i >= kDeltaChunks)
+      continue;
+    const u32 at = DeltaChunkOffset(i), end = at + DeltaChunkSize(i);
+    const bool declaration = at < kDeviceOwnDeclarationEnd && end > kDeviceOwnDeclarationBegin;
+    const bool word = at <= d3d::kDeviceOffsetVertexDeclaration && d3d::kDeviceOffsetVertexDeclaration + 4 <= end;
+    if (declaration || word)
+      m |= uint64_t(1) << b;
+  }
+  return m & kReadTouchBits;
+}
+constexpr uint64_t kOwnDeclarationBits = MakeOwnDeclarationBits();
+static_assert(std::popcount(kOwnDeclarationBits) >= 2 && std::popcount(kOwnDeclarationBits) <= 7);
+std::atomic<bool> g_own_declaration_seen{false};
+std::atomic<uint64_t> g_own_declaration_learned{0};  // checks that found the change first (the report)
+bool OwnDeclarationOn() {
+  static const bool on = REXCVAR_GET(renut_marked_deltas_own_declaration);
+  return on;
+}
+// The chunks to count as tagged at this draw.
+[[gnu::always_inline]] inline uint64_t OwnDeclarationBits(const u8 *bytes, u32 device_va) {
+  if (!OwnDeclarationOn())
+    return 0;
+  if (g_own_declaration_seen.load(std::memory_order_relaxed))
+    return kOwnDeclarationBits;
+  u32 word;
+  std::memcpy(&word, bytes + d3d::kDeviceOffsetVertexDeclaration, 4);
+  if (__builtin_bswap32(word) != device_va + kDeviceOwnDeclarationBegin)
+    return 0;
+  g_own_declaration_seen.store(true, std::memory_order_relaxed);
+  REXLOG_INFO("[renut] marked compare: the device's own vertex declaration (SetFVF's) is in use; its chunks are "
+              "compared at every draw from now on (renut_marked_deltas_own_declaration)");
+  return kOwnDeclarationBits;
+}
+// A check's miss in one of those chunks before the first draw that used it: learned, not a failure of the marks.
+[[gnu::always_inline]] inline bool OwnDeclarationLearn(u32 b) {
+  if (!OwnDeclarationOn() || !((kOwnDeclarationBits >> b) & 1))
+    return false;
+  g_own_declaration_seen.store(true, std::memory_order_relaxed);
+  if (g_own_declaration_learned.fetch_add(1, std::memory_order_relaxed) == 0)
+    REXLOG_INFO("[renut] marked compare: a change in the device's own vertex declaration found by a check; its chunks "
+                "are compared at every draw from now on (renut_marked_deltas_own_declaration)");
+  return true;
+}
+
 // The chunks of 'bits' that differ from the shadow, as touch bits: every line asked for first, then the compares.
 [[gnu::always_inline]] inline uint64_t DifferingChunks(uint64_t bits, const u8 *bytes, const u8 *shadow, bool neon) {
   for (uint64_t m = bits; m; m &= m - 1) {
@@ -1779,7 +1842,8 @@ inline uint64_t ChangedGroups(uint64_t dirty, const u8 *bytes, const u8 *shadow,
   marks = 0;
   const uint64_t tag_states = uint64_t(device->m_Pending[2]), tag_fetch = uint64_t(device->m_Pending[3]),
                  tag_misc = uint64_t(device->m_Pending[4]);
-  const uint64_t tagged = native::TagChunks(tag_states, tag_fetch, tag_misc) & kReadTouchBits;
+  const uint64_t tagged = (native::TagChunks(tag_states, tag_fetch, tag_misc) & kReadTouchBits) |
+                          OwnDeclarationBits(bytes, device_va);  // kanelynch-nx (2026-12-07)
   const uint64_t vs = c.vs | uint64_t(device->m_Pending[0]);
   const uint64_t ps = c.ps | uint64_t(device->m_Pending[1]);
   c.vs = c.ps = 0;
@@ -1798,7 +1862,8 @@ inline uint64_t ChangedGroups(uint64_t dirty, const u8 *bytes, const u8 *shadow,
       h50::Add(h50::kMarkChecks);
     const uint64_t missed = DifferingChunks(kReadTouchBits & ~(tagged | touched), bytes, c.shadow, neon);
     for (uint64_t m = missed; m; m &= m - 1)
-      h50::MarksMissed(kTouchBit.at[std::countr_zero(m)], tagged | touched);
+      if (!OwnDeclarationLearn(u32(std::countr_zero(m))))  // kanelynch-nx (2026-12-07)
+        h50::MarksMissed(kTouchBit.at[std::countr_zero(m)], tagged | touched);
     take |= missed;
   }
   if (h50::CensusOn())
@@ -2004,7 +2069,8 @@ bool StagingOn() {
   marks = 0;
   const uint64_t st = uint64_t(device->m_Pending[2]), ft = uint64_t(device->m_Pending[3]),
                  mt = uint64_t(device->m_Pending[4]);  // (N18's census reads them after the clear below)
-  const uint64_t tagged = native::TagChunks(st, ft, mt) & kReadTouchBits;
+  const uint64_t tagged =
+      (native::TagChunks(st, ft, mt) & kReadTouchBits) | OwnDeclarationBits(bytes, device_va);  // kanelynch-nx (2026-12-07)
   const uint64_t vs = c.vs | uint64_t(device->m_Pending[0]);
   const uint64_t ps = c.ps | uint64_t(device->m_Pending[1]);
   c.vs = c.ps = 0;
@@ -2181,7 +2247,7 @@ void FinishStagedWithLog(DrawCapture *capture, const StageHeader &sh) {
                                                   : banjo::renut_gpu::Line64Differs(chunk[b], c.shadow + at, neon);
     if (differs) {
       take |= uint64_t(1) << b;
-      if ((sh.check >> b) & 1)
+      if (((sh.check >> b) & 1) && !OwnDeclarationLearn(b))  // kanelynch-nx (2026-12-07)
         h50::MarksMissed(at, sh.marked);
     }
   }
@@ -2291,7 +2357,7 @@ void FinishStagedCapture(void *arg) {
                                     : banjo::renut_gpu::Line64Differs(in, c.shadow + at, neon);
       if (differs) {
         take |= uint64_t(1) << b;
-        if ((sh.check >> b) & 1)
+        if (((sh.check >> b) & 1) && !OwnDeclarationLearn(b))  // kanelynch-nx (2026-12-07)
           h50::MarksMissed(at, sh.marked);
       }
     }
