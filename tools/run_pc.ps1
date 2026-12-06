@@ -11,9 +11,10 @@
 # ilomilo-nx (2026-11-25; renut-ultimate port 291): -UserData, another profile/save folder in place of out/pc_user
 # (a fresh profile: an empty folder); -License N passes --license_mask=N (an XBLA game: 1 the full game, 0 the
 # trial; the SDK's default is 0). Not given: not passed.
+# -MaxCaptures N: at most N screenshots (60 by default; with -Every 2 that is the first 2 minutes).
 param([int]$Seconds = 90, [string]$Name = "run", [int]$Every = 15, [string]$Extra = "", [switch]$Visible,
       [string]$Game = "E:/Ports/Xbox Recomp/kanelynch/game", [int]$License = -1, [string]$UserData = "",
-      [string]$Update = "E:/Ports/Xbox Recomp/kanelynch/update")
+      [string]$Update = "E:/Ports/Xbox Recomp/kanelynch/update", [int]$MaxCaptures = 60)
 $root = Split-Path -Parent $PSScriptRoot
 $dir = Join-Path $root "app\out\pc"
 $exe = Join-Path $dir "renut.exe"
@@ -24,7 +25,7 @@ Remove-Item $log -ErrorAction SilentlyContinue
 $min = if ($Visible) { "false" } else { "true" }
 $args = @("--log_file=$log", "--audio_mute=true", "--window_start_minimized=$min", "--fullscreen=false",
           "--game_data_root=$Game", "--user_data_root=$(if ($UserData) { $UserData } else { "$root/out/pc_user" })",
-          "--nfsmw_captura_cada_s=$Every", "--nfsmw_captura_max=60", "--log_file_writer=false") +
+          "--nfsmw_captura_cada_s=$Every", "--nfsmw_captura_max=$MaxCaptures", "--log_file_writer=false") +
         @(if ($License -ge 0) { "--license_mask=$License" }) +
         @(if ($Update) { "--update_data_root=$Update" }) +
         @($Extra -split ' ' | Where-Object { $_ })

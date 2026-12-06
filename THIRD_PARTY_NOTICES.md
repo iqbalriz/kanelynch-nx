@@ -29,6 +29,8 @@ Ports 505-508 (2026-12-02) take their changes from BanhMi93P's dmc_devil-nx v1.0
 
 Ports 509-510 (2026-12-02) take their changes from ssasr-nx (Sonic & SEGA All-Stars Racing's Switch port, GPL-3.0), and the installer's matching commit from ssasr-nx-installer; docs/ultimate-fixes.md credits each.
 
+The opt-in solo Fragile Alliance (`app/src/kanelynch_fa_solo.cpp`, cvar kanelynch_fa_solo, 2026-12-06) follows the idea of Reflocs's PC mod "Solo Fragile Alliance" (https://www.nexusmods.com/kaneandlynchdeadmen/mods/4): the match screens' lower bounds opened up as its Menu/frontend.xml does, plus the Xbox 360 build's own 4-player clamp undone. None of the mod's files is used or shipped; this is this repository's own code (GPL-3.0).
+
 The Horizon (Switch) layer added to `sdk/` is under the SDK's BSD-3-Clause license, and the changes in `shaders/` and
 `app/thirdparty/reblue-XenosRecomp` under XenosRecomp's MIT license, so they can be reused by other ports. The rest of
 this repository (`app/`, `tools/`, `docs/`) is GPL-3.0 (`LICENSE`).

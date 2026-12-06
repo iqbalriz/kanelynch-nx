@@ -98,3 +98,17 @@ One line per step, newest last. Times are local (the PC's clock).
   - With net_offline_sockets = true, the System Link menu opens (Quick Match, Custom Match, Host a Match), and Host a Match shows the scenario picker (Hot Coffee, Hertzer & Sons, the bank, A Walk in the Park, ...).
 - Quick Match, and Host a Match's Accept, stop the game thread (no 10 s reports after them) right after the first offline socket calls: getsockname and WSAGetOverlappedResult are stubs (sdk/src/kernel/xam/xam_net.cpp). WSARecvFrom returns -1 and ignores its overlapped.
 - Next, if wanted: make a solo System Link host work on offline sockets, which is the only way into a DLC map. It is not known yet whether the game starts a match with one player.
+
+## 2026-12-06: System Link on offline sockets, and solo Fragile Alliance (fa_solo3-10)
+
+- The System Link host works on offline sockets (net_offline_sockets = true). SDK changes (sdk/src/kernel/xam/xam_net.cpp, sdk/src/system/xsocket.cpp):
+  - WSARecvFrom takes its fromlen argument and its overlapped: a queued datagram completes it at once; otherwise it is pending (WSA_IO_PENDING) until a datagram comes.
+  - WSAGetOverlappedResult (was a stub) polls the pending receive: 1 with the bytes, or 0 with WSA_IO_INCOMPLETE.
+  - getsockname (was a stub): family 2, the bound port.
+  - WSASendTo completes its overlapped (it asserted there was none).
+  - WSAWaitForMultipleEvents passed fWaitAll straight to the NT wait, where 0 means all and 1 means any: the game's network pump (sub_829CC2A0) waits for any of 8 receive events and waited for all of them, which hung. Now it waits in 10 ms slices and polls the pending receives between them.
+- With that, Host a Match gets to the lobby ("Players connected: 1", Ready) but the number of players stays at 4 or more, even with the menu XML's bounds lowered as in Reflocs's PC mod "Solo Fragile Alliance" (nexusmods.com/kaneandlynchdeadmen/mods/4): the option setter sub_823CE1A8 clamps "MP_NumberOfPlayers" (0x823CE600) and "MP_NumberOfPlayersCl" (0x823CE674) to 4..8.
+- app/src/kanelynch_fa_solo.cpp, cvar kanelynch_fa_solo (off by default; it changes the game's rules): it lowers the match choosers' lower bound to 0 after their XML reader (sub_823E5338, +324), and re-applies a number of players below 4 after sub_823CE1A8 with the game's own calls (sub_825234F8, sub_82523428). No game file is changed.
+- PC (fa_solo6, fa_solo10; kanelynch_fa_solo and net_offline_sockets on): a 1-player System Link match on Hot Coffee starts and plays, and on The Dope Bag (random among Clean Cut, Hookers' Trail, Flying High and Hasta la Vista: the DLC's scenarios are listed after the base game's) Hasta la Vista loads and plays.
+- tools/run_pc.ps1 takes -MaxCaptures (passing --nfsmw_captura_max in -Extra twice is a parse error and drops every option).
+- Not tested yet: the Switch build, Ryujinx and the console.
