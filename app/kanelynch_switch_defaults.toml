@@ -84,3 +84,10 @@ thread_event_pulse_exact = true
 # Alliance match can be hosted for one player: the only way into The Dope Bag DLC's maps with no Xbox Live. Console
 # test 2026-12-06 (the user: "It works"); on by default at the user's word.
 net_offline_sockets = true
+
+# kanelynch-nx (2026-12-06, the user: "this game has local co-op splitscreen, can we make that on switch too with 2
+# joycons/controllers?"): a second controller signs in as a guest as soon as it connects. The campaign's Co-op mode asks
+# for "two signed in players" and the game never opens the sign-in screen for player 2 (it reads users 1-3 once, then
+# waits for a sign-in change). With this, connecting a controller as player 2 (its lights No2; the controller applet:
+# L+R+ZR) is enough, and on "Press START" that controller's START makes them Lynch. Nothing changes with one controller.
+xam_guest_signin_on_connect = true

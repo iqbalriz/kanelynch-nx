@@ -1107,3 +1107,10 @@ still generated code, over ~1,450 functions (top 40: 6.4 %, top 200: 11.4 %); th
 
 **Decision (2026-12-06, the user: "i think players will always want it on"): solo Fragile Alliance on by default.**
 kanelynch_fa_solo defaults to true (in the code, so on the PC too), and the Switch defaults (app/kanelynch_switch_defaults.toml) set net_offline_sockets = true. The player's toml (app/kanelynch_switch.toml) shows kanelynch_fa_solo so it can be turned off. It only widens the choice: 4 to 8 players still work as before. Checked on the PC with the sockets on: Ranked Match and Player Match still do nothing (no Xbox Live) and back out cleanly (fa_default1, fa_default2), and the campaign starts and plays (fa_default3).
+
+## Co-op split screen (2026-12-06)
+
+- Campaign -> Game Mode "Co-op" needs two signed-in players: connect the second controller first (its lights No2; the controller applet is L+R+ZR), then choose Co-op; on "Press START on a 2nd controller", whoever presses START is Lynch. xam_guest_signin_on_connect (Switch defaults) signs it in on connect.
+- Each player needs a whole controller (two sticks, triggers): a Pro Controller, a Joy-Con pair or the handheld. Single sideways Joy-Cons have one stick and no ZL/ZR (SL/SR are the triggers): playable only barely.
+- kanelynch_clear_viewport_screen (draw.cpp ClearTargetsLocked): the split screen's scene target has a 320-wide tile surface; clears keep a viewport wider than the tile. Off = the right view black.
+- PC tests: the device selector's message box blocks the XAM queue on the PC (ImGui, unanswered); connect player 2 before choosing Co-op (the script in coop_pc14: input_script "34:START@2r,40:A@2r,48:A@2r,56:DOWN@2r,60:RIGHT@2r,66:A@2r,100:A@2r,112:A@2r", input_script_p2 "52:RB@2r,76:START@2r,90:A@2r").
