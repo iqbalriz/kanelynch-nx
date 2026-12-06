@@ -112,3 +112,4 @@ One line per step, newest last. Times are local (the PC's clock).
 - PC (fa_solo6, fa_solo10; kanelynch_fa_solo and net_offline_sockets on): a 1-player System Link match on Hot Coffee starts and plays, and on The Dope Bag (random among Clean Cut, Hookers' Trail, Flying High and Hasta la Vista: the DLC's scenarios are listed after the base game's) Hasta la Vista loads and plays.
 - tools/run_pc.ps1 takes -MaxCaptures (passing --nfsmw_captura_max in -Extra twice is a parse error and drops every option).
 - Not tested yet: the Switch build, Ryujinx and the console.
+- Ryujinx (emu_fasolo2, the PGO use1 NRO of 88e6569f, sha256 below not taken; The Dope Bag's package hard-linked into the emulator SD's dlc folder): the same flow, and a 1-player match on Flying High (a Dope Bag map) loads and plays. Not tried on the console yet.
