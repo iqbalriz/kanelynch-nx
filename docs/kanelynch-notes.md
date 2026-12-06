@@ -1118,3 +1118,25 @@ kanelynch_fa_solo defaults to true (in the code, so on the PC too), and the Swit
 - console_coop3 (2026-12-06, out/console_coop3.toml; the user's toml put back after, sha256 checked): switch_thread_cores = "XT@8218D210=0xF@3" did not apply: the four workers still had mask 0x7 (the guest core layout sets the mask again after the name's), and they were only ~2.3 % of a core each. Core 3 stayed ~33 % idle in co-op. In the slow windows of this session (17-24 fps) the GPU took 29-37 ms a frame and Renut's render thread 30-35 ms, with the game's main and draw threads still near full: at stock handheld clocks every stage of the split screen is at or over a 33 ms frame. Machine copies: switch_hot_bulk over console_coop2 gave 32 functions of 2-4 samples (under 1 %): not made. Conclusion: no single code change reaches 30 fps in co-op at stock clocks; sys-clk (CPU and GPU) or a lower resolution in co-op are the levers.
 - Lower resolution in co-op (2026-12-06, the user: "Lower resolution in co-op"): kanelynch_coop_dynamic_resolution (on, render/graphics_options.cpp): handheld dynamic resolution (540-720 lines, lowered only while the GPU's time a frame is over banjo_renut_dynamic_gpu_ms 34.5) is on while the split screen is (its clears, kanelynch_clear_viewport_screen's, seen in the last 2 s: NoteSplitScreen in draw.cpp). One player: as before. Docked already has its own range (972-1080, on by default). Ryujinx in handheld mode (its Config.json docked_mode false for the run, put back), out/emu_coopdyn1.toml with banjo_renut_dynamic_test_s 3: emu_coopdyn2 "dynamic resolution, handheld mode: on" at the split screen's first frame, then 720 -> 540 -> 720 in steps, both views right at every height. emu_coopdyn1 aborted once at the mission's intro, before the split screen (InvalidFunctionTrap from sub_829E2FA0; the new code was not active then); not seen again in emu_coopdyn2. NRO (PGO use1) sha256 d6a7affbabfd59d54a0428fc4f32cefd9e32f22aadc58554c522a0192525ed22.
 - console_coopdyn (2026-12-07, NRO d6a7affb..., out/console_coop2.toml on the card for it; the user's toml put back after, sha256 checked): "dynamic resolution, handheld mode: on" when the split screen began (off and on again across a load), but no step down in the whole session, rightly: the split screen's frames took 50-63 ms (16-21 fps in the heavy windows) and the GPU 25-38 ms of them, so the GPU was never the limit; the CPU side is (Renut's render thread 30-39 ms, the game's two threads near full). Lowering the resolution cannot help co-op at stock clocks. kanelynch_coop_dynamic_resolution stays on: it acts only when the GPU is behind, which a faster CPU clock (sys-clk) brings. A first launch that session (renut_020) stopped 20 s in at start-up with no crash log (closed).
+
+## 2026-12-07: two CPU ideas from the FF XIII-2 port's table, checked for co-op
+
+The user asked to try two items from the FF XIII-2 port's CPU table: a fixed floating-point mode and a fresh
+indirect-call census that includes co-op. Neither gives co-op anything, so no new build was made.
+
+- Fixed FP mode: already on in the Switch build. app/CMakeLists.txt sets BLUR_FPCR_ONE_MODE ON for Switch, which
+  defines REX_FPCR_ONE_MODE (the PGO build's build.ninja has it on every compile). In that mode
+  disableFlushMode is empty and flushModeIsOff() is constant true (sdk/include/rex/ppc/context.h), so the guest
+  never switches the FPCR. The PC verify line agrees: 451,593,400 flush-mode checks, none switched.
+- Indirect-call census in co-op (PC, 330 s, split-screen prison yard; banjo_diag_indirect_census, a path without
+  spaces because tools/run_pc.ps1 splits -Extra on spaces):
+  - The existing 436 promotions already take about 730,000 calls a second (241,640,101 promoted calls).
+  - About 1,140,000 calls a second stay indirect, and 85.4 % of them are at sites with many targets
+    (826A55F0 site 3 alone: 4 targets of 14.2 M each plus 27 M others), which a guard cannot catch.
+  - tools/indirect_promotions.py on this census promotes 147 sites (141 new), catching 5.6 % of the remaining
+    calls: about 64,000 calls a second on the PC. At a few nanoseconds saved each, that is well under 0.1 % of
+    one core, which the console could not measure. Co-op's 50-64 ms frames are spent elsewhere.
+  - Not applied: a new codegen and PGO build for this would be a big rebuild with risk and no visible gain. The
+    list is out/indirect_promotions_coop.txt (not committed) if it is ever wanted; merge it with
+    app/indirect_promotions.txt rather than replacing it, because this census only counts calls the current
+    promotions miss.
