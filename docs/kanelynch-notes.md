@@ -1140,3 +1140,28 @@ indirect-call census that includes co-op. Neither gives co-op anything, so no ne
     list is out/indirect_promotions_coop.txt (not committed) if it is ever wanted; merge it with
     app/indirect_promotions.txt rather than replacing it, because this census only counts calls the current
     promotions miss.
+
+## 2026-12-07: a base fix from the co-op profile (the user: "find another optimization method that can give something to renut base")
+
+- Audit: the base's off-by-default list holds per-game fixes, speed-ups the console measured as slower, and not-exact
+  forms the user keeps off. This port uses everything else, so the contribution had to come from the profile.
+- Found:
+  - ssasr-nx's marked device compare turned itself off about a minute into every run ("device chunk +12224 (0x2FC0)
+    changed with no mark").
+  - A PC hardware watchpoint named the writer: the XDK's SetFVF (sub_8258ADE0 from sub_8258BDA0), which builds its
+    declaration inside the device with no setter mark.
+- Fixed in the base code, exact: `renut_marked_deltas_own_declaration` (on), commit 93ab0936.
+  - The PC verify of every delta: 0 misses.
+  - The snapshot verify: about 1.1 M draws, 0 differences.
+  - Ryujinx reaches the mission.
+- Console co-op (console_owndecl, NRO 983fa860..., the user played; profiling toml, then the user's toml put back):
+  - The path stays on.
+  - The capture share of the draw thread is 7.7 % against 7.5 % before: neutral on this game, because the scattered
+    chunk reads miss the cache where the whole compare streams.
+  - fps of the split-screen windows: 22.5, against 23.3 and 21.3 in the earlier sessions (different stretches).
+- Side fix: hooks/device.cpp's default declaration address 0x2F98 -> 0x2FA0 (kDeviceOwnDeclarationBegin; the game's
+  SetFVF uses 12192). PC verify run: 150 k draws, 0 differences. Not on the card yet.
+- The write-up for the base: docs/base-handoff.md.
+- My mistake: when copying the test files I overwrote a change the user had made to the card's kanelynch.toml at
+  00:59 (1,721 bytes; my copy step did not stop on the hash mismatch). Their 05814a4f version is back. That edit has
+  to be redone. From now on a card file that does not match is saved before anything is written over it.

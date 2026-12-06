@@ -292,7 +292,7 @@ void InitializeApiState(native::Device d) {
   d.SetW(0x2FBC, 0);  // katamari-nx: 0x2FC4->0x2FB4  // kanelynch-nx: 0x2FB4->0x2FBC
   d.SetW(0x2FD0, 0);  // katamari-nx: 0x2FD8->0x2FC8  // kanelynch-nx: 0x2FC8->0x2FD0
   // The default vertex declaration is the device's own, at +0x2FA8.
-  d.SetW(d3d::kDeviceOffsetVertexDeclaration, d.va + 0x2F98);  // katamari-nx: 0x2FA8->0x2F98
+  d.SetW(d3d::kDeviceOffsetVertexDeclaration, d.va + 0x2FA0);  // katamari-nx: 0x2FA8->0x2F98  // kanelynch-nx (2026-12-07): 0x2F98->0x2FA0, render/draw.h kDeviceOwnDeclarationBegin (the XDK's SetFVF: addi r4,r31,12192)
   d.Dirty(2, 0x80000);
   d.SetW(0x351C, present_interval);  // katamari-nx: 0x351C->0x3504  // kanelynch-nx: 0x3504->0x351C
   const u32 flags2 = d.W(0x571C);  // katamari-nx: 0x5DAC->0x56F8  // kanelynch-nx: 0x56F8->0x571C
