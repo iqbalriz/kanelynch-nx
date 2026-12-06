@@ -1100,7 +1100,10 @@ still generated code, over ~1,450 functions (top 40: 6.4 %, top 200: 11.4 %); th
 
 - The Dope Bag's maps (DL02/04/05/07) are Fragile Alliance only, and with no Xbox Live the only way in is a System Link match. To play one alone, set both:
   - net_offline_sockets = true (System Link on loopback sockets; without it "Network cable disconnected");
-  - kanelynch_fa_solo = true (app/src/kanelynch_fa_solo.cpp; off by default).
+  - kanelynch_fa_solo = true (app/src/kanelynch_fa_solo.cpp).
 - Then Multiplayer, Fragile Alliance, System Link, Host a Match: choose the scenario (the DLC's after the base game's; "The Dope Bag" is a random one of its four), set Number of players to 1, Accept, Ready.
 - Why a hook: the PC game's mod (Reflocs's "Solo Fragile Alliance") only edits Menu/frontend.xml's CustomLowerBound / CustomUpperBound. The 360 build also clamps the number of players to 4..8 in its option setter sub_823CE1A8 (0x823CE600 and 0x823CE674), so the hook does both at run time: the choosers' lower bound to 0 (sub_823E5338's +324) and the number of players re-applied below 4 with the game's own sub_825234F8 / sub_82523428.
 - The network fixes this needed (overlapped WSARecvFrom, WSAGetOverlappedResult, getsockname, WSAWaitForMultipleEvents's wait-any) are in the progress log, 2026-12-06.
+
+**Decision (2026-12-06, the user: "i think players will always want it on"): solo Fragile Alliance on by default.**
+kanelynch_fa_solo defaults to true (in the code, so on the PC too), and the Switch defaults (app/kanelynch_switch_defaults.toml) set net_offline_sockets = true. The player's toml (app/kanelynch_switch.toml) shows kanelynch_fa_solo so it can be turned off. It only widens the choice: 4 to 8 players still work as before. Checked on the PC with the sockets on: Ranked Match and Player Match still do nothing (no Xbox Live) and back out cleanly (fa_default1, fa_default2), and the campaign starts and plays (fa_default3).

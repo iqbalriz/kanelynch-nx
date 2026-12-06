@@ -1,4 +1,5 @@
-// kanelynch-nx (2026-12-06): Fragile Alliance for fewer than 4 players (opt-in, kanelynch_fa_solo; off by default).
+// kanelynch-nx (2026-12-06): Fragile Alliance for fewer than 4 players (kanelynch_fa_solo; on by default since the
+// user's word, 2026-12-06: "players will always want it on". It only widens the choice: 4-8 players still work).
 //
 // The idea is Reflocs's PC mod "Solo Fragile Alliance" (nexusmods.com/kaneandlynchdeadmen/mods/4), which edits the PC
 // game's Menu/frontend.xml so a System Link match can be made for one player. On the Xbox 360 build the XML alone does
@@ -13,8 +14,8 @@
 //     sub_82523428(*(0x833113A0), v, 0). "MP_NumberOfPlayersCl" (0x823CE674) does the same with v = index. With the
 //     cvar on and v < 4, the hook calls those two again with v (at least 1), as the game's own code does.
 //
-// With the cvar off both wrappers only call the game's function. Lets the Dope Bag DLC's maps (Fragile Alliance only)
-// be played alone over System Link (net_offline_sockets).
+// With the cvar off both wrappers only call the game's function (the game's 4-player minimum). Lets the Dope Bag DLC's
+// maps (Fragile Alliance only) be played alone over System Link (net_offline_sockets).
 #include <cstdint>
 #include <cstring>
 
@@ -24,9 +25,9 @@
 
 #include "renut_pch.h"
 
-REXCVAR_DEFINE_BOOL(kanelynch_fa_solo, false, "Kane & Lynch",
-                    "Fragile Alliance matches for 1 to 3 players (System Link; idea from Reflocs's PC mod \"Solo "
-                    "Fragile Alliance\"). Changes the game's rules: off by default");
+REXCVAR_DEFINE_BOOL(kanelynch_fa_solo, true, "Kane & Lynch",
+                    "Fragile Alliance matches for 1 to 3 players as well (System Link; idea from Reflocs's PC mod "
+                    "\"Solo Fragile Alliance\"). false = the game's 4-player minimum");
 
 namespace {
 

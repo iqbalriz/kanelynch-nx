@@ -77,3 +77,10 @@ banjo_renut_smaa_docked = false
 # the 360's behaviour, no lost wake-up and no sleep. Checked: Ryujinx 420 s into the mission (emu_pulse1), the
 # console fight (console_busy3): nothing stuck, audio as before.
 thread_event_pulse_exact = true
+
+# kanelynch-nx (2026-12-06): System Link on loopback sockets (the SDK's net_offline_sockets: nothing leaves the console,
+# datagrams between the game's own sockets are delivered). Without it System Link says "Network cable disconnected" and
+# goes back to the title. With it and kanelynch_fa_solo (on by default, app/src/kanelynch_fa_solo.cpp) a Fragile
+# Alliance match can be hosted for one player: the only way into The Dope Bag DLC's maps with no Xbox Live. Console
+# test 2026-12-06 (the user: "It works"); on by default at the user's word.
+net_offline_sockets = true
