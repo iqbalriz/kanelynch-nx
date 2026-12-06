@@ -1030,3 +1030,6 @@ runs before and after it; not seen on the console or the PC. Recorded, not chase
 it has no counts; the game code's profile still applies, no mismatch warnings) with the movie hook and nxvideo; 82.3 MB
 (rc2 + 2.5 MB). Ryujinx (emu_hevc_rel): the H.265 title movie, 791 frames in 30 s, no fault. The installer's release
 is now this NRO (1.0.0-rc3, sha256 a9c212de...). The console: not run yet (the user).
+
+Console (2026-12-06, the user, rc3 with the 15 H.265 movies of builds/2026-12-06_0154_rc3/H265_MOVIES): "i tested it and
+the movies is normal". The movies' step is done; NVDEC's time a frame was not logged (renut.toml not used).
