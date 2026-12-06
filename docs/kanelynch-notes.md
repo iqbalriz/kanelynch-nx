@@ -1043,3 +1043,18 @@ RAM load falls (26 to 15 %), while one CPU core is at 94-100 % (the other shown 
 one game thread's CPU work (the GPU waits for it), and docked mode cannot help: the Switch's CPU runs at 1020 MHz docked
 or not. Next: out/console_prof_spike.toml (the 2 ms sampler, a report for each frame over 70 ms) on this scene, to see
 what that thread does in the explosion (debris, physics, particles, or loading).
+
+Profile of the explosion (console_spike1, 2026-12-06, rc3, the user played the junkyard to the police car and on;
+out/console_prof_spike.toml). banjo_slow_frame_profile_ms gave nothing: its frame marker is Banjo's (0 frames seen in
+this game). rex_profile.log's hitch sections did: two windows of ~2.3 s over 45 ms (46 and 36 frames); in them the main
+thread's samples spread over ~25 different game functions, one or two samples each (no single culprit; too few samples
+to rank). The 2 ms sampler's last 30 s (the fight after the explosion), real work (system calls taken off):
+- Main XThread: 94 % running, ~89 % in game code, flat: sub_8293BD98 5.2 %, sub_82303D00 3.2 %, sub_821A6AC8 3.0 %,
+  sub_8224AFD8 2.5 %, then 1-2 % each (the menus' windows: 9-17 %).
+- XT@821E0F18 (the draw thread): 85 %, sub_826A55F0 15.9 %, sub_821C3D60 14.3 %.
+- XT@825AEFF8: ~28 % of game code (sub_825AE080 8.3 %).
+- renut render / stage / TimerQueue show ~100 % "running" but are almost all in their wait calls (not CPU).
+So in the fight the game's main thread is nearly saturated on its own at 1020 MHz; the explosion's extra work (debris,
+effects) has no room and the frame stretches to 80-100 ms. No one function to fix; the levers are a faster CPU clock
+(sys-clk 1785 MHz, the user's choice), or many small gains across the main thread's top 20 (sub_8293BD98's hand native
+first, 5 %), then a PGO retrain with the fight and the explosion in the training run.
