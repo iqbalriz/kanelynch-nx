@@ -88,3 +88,13 @@ One line per step, newest last. Times are local (the PC's clock).
 - Seen in passing, not done: each Glacier coroutine gets a new 2 MB host stack that is zero-filled (std::vector resize in Fiber::Create, sdk/src/core/fiber_switch.cpp), about 17 per second, more in fights; a pool of stacks would remove that work (about 1 % of the main thread in the hitches).
 
 - rc4 packaged (builds/2026-12-06_1404_rc4, the pgo2 NRO, sha256 d0aeea0c...; source_0bc21571fe41.tgz), at the user's word ("Jadikan rc4 saja"); the installer's release 1.0.0-rc4 (commit 4bef7d9). rc4 is on the card.
+
+## 2026-12-06: the DLC on the PC (dlc_menu1-7)
+
+- app/out/pc/dlc holds a hard link to The Dope Bag's package. It is installed and read in place, and the game opens ContentPack000. Its probe for every Fragile Alliance map fails only for the maps that are not in the package (M01-M06 FA, DL01/03/06/08/09/10): DL02/04/05/07 resolve.
+- The maps are Fragile Alliance only (multiplayer), and the menus work: Multiplayer, the first-game rules, the Fragile Alliance menu, then Ranked Match / Player Match / System Link.
+  - Ranked Match does nothing (no Xbox Live).
+  - System Link without sockets: "Network cable disconnected", then the game goes back to the title screen.
+  - With net_offline_sockets = true, the System Link menu opens (Quick Match, Custom Match, Host a Match), and Host a Match shows the scenario picker (Hot Coffee, Hertzer & Sons, the bank, A Walk in the Park, ...).
+- Quick Match, and Host a Match's Accept, stop the game thread (no 10 s reports after them) right after the first offline socket calls: getsockname and WSAGetOverlappedResult are stubs (sdk/src/kernel/xam/xam_net.cpp). WSARecvFrom returns -1 and ignores its overlapped.
+- Next, if wanted: make a solo System Link host work on offline sockets, which is the only way into a DLC map. It is not known yet whether the game starts a match with one player.
