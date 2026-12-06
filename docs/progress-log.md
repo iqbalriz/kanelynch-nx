@@ -71,3 +71,4 @@ One line per step, newest last. Times are local (the PC's clock).
 - 2026-12-06, the console (the user, rc3 with the H.265 movies on the card): "i tested it and the movies is normal". NVDEC's path works on the hardware; no decode times collected.
 - The user's docked-clock video: the explosion's drop to ~10 fps is one CPU thread (GPU 10-14 % busy); out/console_prof_spike.toml made for a profile of it.
 - console_spike1: the explosion profiled on the console; the main thread is ~89 % busy in game code through the fight (flat, no single culprit); the user's toml restored (sha256 checked).
+- 810 copies (305 new, from the fight's console profiles); verify_bulk5: 800 reached, 157 M calls, 1 difference (sub_82148860, a NaN's sign: kept out). PGO training build next.

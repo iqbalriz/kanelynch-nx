@@ -1058,3 +1058,20 @@ So in the fight the game's main thread is nearly saturated on its own at 1020 MH
 effects) has no room and the frame stretches to 80-100 ms. No one function to fix; the levers are a faster CPU clock
 (sys-clk 1785 MHz, the user's choice), or many small gains across the main thread's top 20 (sub_8293BD98's hand native
 first, 5 %), then a PGO retrain with the fight and the explosion in the training run.
+
+## 810 machine copies from the fight's profiles (2026-12-06)
+
+The user: optimise the code further for stock clocks ("bisa jalan lancar di stock clock itu lebih baik"; at CPU 1785 MHz
+the explosion drops only to ~20 fps). console_spike1's 2 ms sampler: in the fight, 17 % of the main thread's work was
+still generated code, over ~1,450 functions (top 40: 6.4 %, top 200: 11.4 %); the copies 81 %, waits 12 %, host 2 %.
+- **List:** `tools/switch_hot_bulk.py` over console_spike1 (rc3's ELF), console_pgo1 and console_docked1 (rc2's ELF),
+  `--min-samples 2 --merge`: 305 new functions (left out: 130 small, 30 time base, 28 tiny leaves, 7 named in app/SDK
+  sources, a few MMIO / unimplemented).
+- **Made:** a fresh codegen and one post_codegen (out/codegen_bulk5.log, out/post_codegen_bulk5.log): 811 copies.
+- **PC verify** (`verify_bulk5`, 420 s, the guard on every call): **800 of 811 reached, 157,480,354 calls compared,
+  1 difference**: sub_82148860 stores a NaN whose sign differs (copy 0x7F, original 0xFF), 3 passes in a row, the
+  same as sub_82148A28: kept out ("# out:" line). Sound in all 41 windows.
+- Then a fresh codegen and one post_codegen again (bulk6): **810 copies**. This also redoes the movie hooks' tree
+  properly (they had only had direct_calls.py --redo, against the rule of handoff 6).
+- Next: the PGO training build (E:\klpgo\gen1), the user's training session through the fight and the explosion,
+  then the use build and a console comparison with console_spike1.
