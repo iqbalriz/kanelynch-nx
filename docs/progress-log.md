@@ -282,3 +282,5 @@ The user: "this game default setting is 30fps, can we make the default 60fps? be
 - A player's existing kanelynch.toml keeps its own frame_cap ("Game" from an older release) until it is changed in the menu or the file is deleted.
 - "Game" and "30 fps" stay in the menu for a steady pace.
 - Build E:/klpgo/use1/renut.nro (PGO+LTO): frame_cap = "60" in its built-in toml, none of "Game"; NACP author Iqbalriz, the user's icon. sha256 bef5cdf6...176c. Not on the console (the card has the 0b7a2ff5 build as kanelynch-nx_iqbalriz.nro).
+
+On the console (the user's word, "Yes, copy it"): the user had already put the icon build in place as kanelynch-nx.nro (sha256 0b7a2ff5, checked: the build of 7ca48631, rebuildable) and removed the old one; the 60 fps build (bef5cdf6) written over it, sha256 matched. The card's kanelynch.toml (1723 bytes) not touched.
