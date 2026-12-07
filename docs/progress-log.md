@@ -175,3 +175,26 @@ indirect-call census that includes co-op. Neither gives co-op anything, so no ne
 - My mistake: when copying the test files I overwrote a change the user had made to the card's kanelynch.toml at
   00:59 (1,721 bytes; my copy step did not stop on the hash mismatch). Their 05814a4f version is back. That edit has
   to be redone. From now on a card file that does not match is saved before anything is written over it.
+
+## 2026-12-08: thread priorities from jc2nx / watchdogs-nx, tried in co-op (negative)
+
+- Background: the user asked whether jc2nx (github.com/Vasin228/jc2nx) and watchdogs-nx (its commit b09fa4d) have CPU
+  ideas for us.
+  - Every general one is already in this port or the base: no FPCR switches, no global lock (skip_msr), address
+    waits for events and semaphores, the lock-free clock, native memcpy / memset, setter marks, store cards, -O3,
+    -fno-math-errno, PGO and LTO.
+  - Their remaining ones are game-specific.
+  - Two compiler flags are not exact (-fno-trapping-math, -ffp-contract=fast) and are still untried here.
+- The test: their guest priority boost, adapted. Co-op fills cores 0-2, and every game thread was at 0x3B. The test
+  toml (out/console_prio/kanelynch_prio.toml) added:
+  `switch_thread_priorities = "Main XThread=0x3A,XT@821E0F18=0x3A"`
+  The base key applied it, and the game kept it: both threads ran at 0x3A for the whole run, the others at 0x3B.
+- Console co-op (console_prio, the same NRO as console_owndecl, the user played; the card's toml saved first, then put
+  back, 05814a4f):
+  - Split-screen fps: 22.2 against 21.3-23.3 in the three earlier sessions. No gain.
+  - 1 % lows: 10.5 fps against 13.4-13.9.
+  - Longest frame per 10 s window: mostly 100-250 ms, against 55-125 before.
+  - Holding the side threads back (one at 82321AD0 doing about 18-27 % of a core, the audio-range ones at
+    825AEFF8 / 825AF0C0) makes the main thread wait for their work in bursts.
+- Not adopted: equal priorities (the default) stay. This adds to the base's "measured: no gain" row for
+  switch_thread_priorities: Kane & Lynch co-op, worse 1 % lows.
