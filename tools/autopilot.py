@@ -8,7 +8,7 @@ hashing and uploading. Every SD path must lie in the port's folder (--root, defa
 listing and reading, which may also look at the folder's parent (to see the card). Nothing is deleted; the tool's
 system calls (sleep, restart, power off, uninstall, DNS, clock, theme, airplane mode, tokens) are not offered.
 
-  python tools/autopilot.py [--host IP] status
+  python tools/autopilot.py [--host IP] status         (or set KANELYNCH_CONSOLE to the console's address)
   python tools/autopilot.py shot OUT.jpg
   python tools/autopilot.py tap A [B ...] [--shot OUT.jpg]
   python tools/autopilot.py seq "A:100:800,DOWN:100:400" [--shot OUT.jpg]   button:hold ms:wait ms, ...
@@ -146,6 +146,8 @@ def main():
             else:
                 ROOT = a[i + 1]
             del a[i:i + 2]
+    if not HOST:
+        sys.exit("autopilot.py: the console's address: --host IP, or set KANELYNCH_CONSOLE")
     shot = None
     if '--shot' in a:
         i = a.index('--shot')
