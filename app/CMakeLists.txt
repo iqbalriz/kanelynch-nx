@@ -1163,18 +1163,20 @@ if(REXGLUE_PLATFORM_SWITCH)
                      "${CMAKE_CURRENT_SOURCE_DIR}/kanelynch_switch_defaults.toml"
                      "${CMAKE_CURRENT_SOURCE_DIR}/kanelynch_switch.toml")
     endif()
+    # kanelynch-nx (2026-12-08): the user's icon (the cover art, 256x256 JPEG). Game art: kept out of git (.gitignore);
+    # the NRO gets the default icon when the file is missing.
     set(RENUT_ICON "${CMAKE_CURRENT_SOURCE_DIR}/../tools/switch/icon/kanelynch_icon.jpg")
     set(RENUT_ICON_ARG)
     if(EXISTS "${RENUT_ICON}")
         set(RENUT_ICON_ARG ICON "${RENUT_ICON}")
     endif()
-    # katamari-nx (2026-11-02, the user's request): author ChanseyIsTheBest, the user's icon (the cover art).
+    # katamari-nx (2026-11-02, the user's request): author ChanseyIsTheBest, the user's icon (the cover art). kanelynch-nx: author Iqbalriz, Kane & Lynch's cover art.
     # 2026-11-05: version 1.0.1, the game's memory and the NRO's code on 2 MB blocks, and the boot's cvars.
     # 2026-11-24 (the user: "make nro 1.0.2"): version 1.0.2, the H.265 / Opus / LZ4-ZXC media, the installer's VFS
     # index, the DLC read in place and the collection screen's tile fix.
     rexglue_switch_add_nro(renut
         NAME "${RENUT_GAME_NAME}"  # port 193: set once, above
-        AUTHOR "ChanseyIsTheBest"
+        AUTHOR "Iqbalriz"  # kanelynch-nx (2026-12-08, the user: "change the author nro name to iqbalriz")
         VERSION "1.0.2"
         ${RENUT_ICON_ARG})
 endif()

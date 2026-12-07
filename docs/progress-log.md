@@ -263,3 +263,10 @@ indirect-call census that includes co-op. Neither gives co-op anything, so no ne
   - b282115f -> 8ad43d2f  docs: jc2nx / watchdogs-nx ideas checked; co-op thread priority test (worse 1 % lows, not 
   - 4504e3f8 -> e29bef84  No console address in the repository: tools/autopilot.py takes --host or KANELYNCH_CONSOLE
 
+## 2026-12-08: NRO author and icon
+
+The user's request: "i put the icon for the nro and please change the author nro name to iqbalriz" (the NRO still said ChanseyIsTheBest, the base's author).
+
+- app/CMakeLists.txt: AUTHOR "Iqbalriz" (the spelling of the repo's commit identity).
+- tools/switch/icon/kanelynch_icon.jpg: the user's icon (kanelynch/icon.jpg, 1024x1024) made 256x256 baseline JPEG with PIL (LANCZOS, quality 95). It is the game's cover art, so it is git-ignored (tools/switch/icon/*.jpg) like the rest of the game's material; without it the NRO gets libnx's default icon.
+- Checked in the built NRO (E:/klpgo/use1, PGO+LTO): NACP name 'Kane & Lynch: Dead Men', author 'Iqbalriz', version 1.0.2; the ASET icon is the 35611-byte file, 256x256. NRO sha256 0b7a2ff5...ac97. This build also has the 0x2FA0 default-declaration fix.
