@@ -272,3 +272,13 @@ The user's request: "i put the icon for the nro and please change the author nro
 - Checked in the built NRO (E:/klpgo/use1, PGO+LTO): NACP name 'Kane & Lynch: Dead Men', author 'Iqbalriz', version 1.0.2; the ASET icon is the 35611-byte file, 256x256. NRO sha256 0b7a2ff5...ac97. This build also has the 0x2FA0 default-declaration fix.
 
 Copied to the console (the user's word, "Yes, copy it") as /switch/kanelynch-nx/kanelynch-nx_iqbalriz.nro, sha256 matched. Not over kanelynch-nx.nro: the tool reads card files only as text, so the old NRO (83,888,325 bytes, 2026-12-07 01:36, sha256 2e80fa18...93c4, no local file matches it) could not be saved first. Both are in the folder; the port finds its files by folder, so either runs the same config and saves. A Sphaira forwarder made for kanelynch-nx.nro still starts the old one.
+
+## 2026-12-08: 60 fps by default
+
+The user: "this game default setting is 30fps, can we make the default 60fps? because in most scene it already locked 30fps and its a waste if we dont unlock the fps" (the release needed the game menu, A+B+X+Y+L+R, to pick 60 fps; the user plays it that way, at the game's right speed).
+
+- frame_cap's default "Game" (the game's presentation interval 2, 30 fps) -> "60", the value the menu's "60 fps" writes (app/src/kanelynch_keys.cpp). The menu's default choice is "60 fps" (app/src/game_menu.cpp, index 2).
+- The player's file and the packaged ones: app/kanelynch_switch.toml, dist/switch/kanelynch-nx/renut_play.toml (the release's kanelynch.toml), renut.toml, renut_ab.toml; dist/switch/README.txt.
+- A player's existing kanelynch.toml keeps its own frame_cap ("Game" from an older release) until it is changed in the menu or the file is deleted.
+- "Game" and "30 fps" stay in the menu for a steady pace.
+- Build E:/klpgo/use1/renut.nro (PGO+LTO): frame_cap = "60" in its built-in toml, none of "Game"; NACP author Iqbalriz, the user's icon. sha256 bef5cdf6...176c. Not on the console (the card has the 0b7a2ff5 build as kanelynch-nx_iqbalriz.nro).

@@ -39,7 +39,8 @@ The built-in settings
   SMAA (the game's own render targets have none), the bloom / depth-of-field buffers and shadow maps at the
   console's sizes. The game menu (hold A+B+X+Y+L+R together) turns on MSAA, SMAA or docked dynamic resolution
   if you want them; each costs GPU time.
-- 30 fps, the game's own cap (frame_cap = "Game").
+- Up to 60 fps (frame_cap = "60"): 60 where the console keeps up, else below it. The game's own cap is 30 fps
+  (frame_cap = "Game", or "Game" / "30 fps" in the game menu): a steadier pace.
 - Measured on a console at handheld clocks (CPU 1020 MHz, GPU 460.8 MHz): 30 fps through the first mission; its
   heaviest stretch takes 18.5-28 ms of GPU time a frame (SMAA then still on: ~1.6 ms less now).
 

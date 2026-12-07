@@ -46,10 +46,13 @@ REXCVAR_DEFINE_BOOL(disable_msaa, false, "Katamari/Graphics",
 // game ran at the display's refresh or faster (72-98 game frames a second in a PC race) and its speed motion blur,
 // which follows the camera's movement in a frame, was a half to a third of the console's (Tokyo at 101 mph: none
 // visible; the emulated GPU's reference blurred). Interval 1 or immediate (Geometry Wars, Katamari): as "Off".
-REXCVAR_DEFINE_STRING(frame_cap, "Game", "Katamari/Performance",
-                      "Frame rate cap: Game (the default: the game's own presentation interval, PGR3's 30 fps as on "
-                      "the Xbox 360), Off (no cap: up to the display's refresh; smoother, PGR3's motion blur weaker) or "
-                      "a number of frames a second")
+// kanelynch-nx (2026-12-08, the user: "this game default setting is 30fps, can we make the default 60fps? because in
+// most scene it already locked 30fps"): "60" by default, the game menu's "60 fps". Kane & Lynch asks for 30 fps
+// (interval 2); the user plays the release at 60 from the menu (S/A+B+X+Y+L+R) with the game at its right speed.
+REXCVAR_DEFINE_STRING(frame_cap, "60", "Katamari/Performance",
+                      "Frame rate cap: 60 (the default here: up to 60 fps where the console keeps up), Game (the "
+                      "game's own presentation interval, 30 fps as on the Xbox 360), Off (no cap: up to the display's "
+                      "refresh) or a number of frames a second")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 // pgr3-nx (2026-12-01): the game's presentation interval (D3DPRESENT_INTERVAL_*: 1 one refresh, 2 two, 4 three, 8 four,
