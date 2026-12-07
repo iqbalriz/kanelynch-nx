@@ -198,3 +198,68 @@ indirect-call census that includes co-op. Neither gives co-op anything, so no ne
     825AEFF8 / 825AF0C0) makes the main thread wait for their work in bursts.
 - Not adopted: equal priorities (the default) stay. This adds to the base's "measured: no gain" row for
   switch_thread_priorities: Kane & Lynch co-op, worse 1 % lows.
+
+## 2026-12-08: the console's address taken out of the history (the user: "we can remove console ip in the file")
+
+- Before the first push, the console's local address was taken out of tools/autopilot.py and docs/kanelynch-notes.md
+  (autopilot.py now takes --host or KANELYNCH_CONSOLE) and out of every earlier commit that had it, with git
+  filter-branch on those two files only. Every tree is otherwise the same, CRLF kept, and the last tree is unchanged.
+- The rewrite gave the 55 commits from e246cf85 on new hashes. The docs and package names before this entry cite
+  the old ones. Old -> new:
+
+  - e246cf85 -> ee5da8bf  The console through sys-autopilot: tools/autopilot.py
+  - 8d660664 -> 55094dbd  The first console run; switch_read_fault_census for the emulated reads
+  - e725a6f1 -> ca7aba77  guest_readonly_as_readwrite: the game's read-only audio data no longer faults on the Switc
+  - 76d7041c -> 079ce483  Console: guest_readonly_as_readwrite takes the emulated reads to 0 and the heavy stretch t
+  - 63c09659 -> 1130dd8b  Machine copies from the console profile (506), heap search past used runs
+  - 765964fd -> 211d1696  Switch: docked at the game's 720 lines
+  - f218bbeb -> be880aa1  Switch: SMAA off by default; console run 4 notes
+  - 5fa4f7a6 -> ca1272ee  Package: Kane & Lynch's README, tomls and package script
+  - ee1383db -> cfdd78a3  Notes: rc1 package, step 7's switches
+  - b0a6d1e5 -> c60490f6  Media step: .opcm streams of 4-8 channels (stereo pairs), the dump checker, the test game 
+  - 427c01f7 -> d517eee7  Notes: the Opus sound works on the console with the libopus build (rc1 has none)
+  - cd8e7d89 -> 1d545be1  opus_pcm_log: a line every 10 s over all .opcm reads; the console's decode cost in the not
+  - 28ca6d95 -> de2a0c19  opcm resampler: one loop per channel count, two frames at a time (bit-identical); resampli
+  - 3231b07d -> 294c798b  Restore the notes and progress log: the last three appends truncated them (open for writin
+  - e2bdbab3 -> e83ec17f  Notes: what limits the junkyard fight (console_busy1)
+  - 6082cff7 -> fe67674e  Notes: the copy round from the fight profile not worth it; the thread layout test
+  - ee9b0e42 -> fc89eebe  Notes: the thread layout gives no gain in the fight (console_busy2); not adopted
+  - 00beb0e5 -> 32bf3591  Notes: what rr6-nx, wwe2k14-nx and ds2-nx did that this port has not (PGO + LTO first)
+  - 9ade660b -> bdbfc839  Exact PulseEvent by default (thread_event_pulse_exact): the old pulse's yield and sleep we
+  - 2c3243b8 -> 4db985fe  PGO + LTO: the in-place profile from the user's console session; the fight 26.96 -> 28.35 
+  - 5f010c77 -> a4dad5d0  package_switch.ps1: -Build may be an absolute folder (the PGO + LTO builds live outside th
+  - 70fe5f5f -> 13401151  Notes: the rc2 package (the measured PGO + LTO NRO)
+  - 98b512b2 -> f7b2f048  Notes: fnxf_xiii-2's dynamic resolution read; the fight's GPU-bound windows after PGO; a f
+  - bd990522 -> f54a3ca4  Notes: the fight at a fixed 576 (GPU -24 %, fps +1.6 %: the drops are the CPU); the base's
+  - af308be2 -> 9af0b1a1  Notes: the web installer page (release 1.0.0-rc2, checked on the disc image)
+  - 6c9747c6 -> 94e76c10  Notes: the title screen's pixels, Renut against the emulated GPU (within 1-4 levels, not i
+  - 206e3468 -> cc12e61e  Progress log: the final report
+  - aef320a7 -> b891ce65  Movies: the XMedia WMV9 wrapper's hook (FFmpeg's WMV3, nxvideo's H.265)
+  - f7881e20 -> 4afbf368  rc3: the movies in the release NRO; culdcept-nx credited for the movie hook
+  - 0b9de2df -> 4c574bb6  Progress log: the H.265 movies made for the console test
+  - ea5d3e6c -> f3ccd3f1  Movies: the H.265 movies play normally on the console (the user, rc3)
+  - 8e68c53d -> 56d367c1  Notes: the explosion's drop is CPU-bound (the user's docked-clock video)
+  - f66b3d34 -> d2391e48  Notes: the explosion's console profile (the main thread saturated, flat)
+  - 53c0e63f -> 016d65d2  810 machine copies: 305 more from the fight's console profiles (verify_bulk5: 1 NaN-sign d
+  - 0bc21571 -> c5b24f0e  PGO retrain with the fight and the explosion; console result
+  - 14b1251b -> 2e502c66  rc4 packaged
+  - 0db03759 -> 2348b809  The DLC on the PC: installed, its maps found; reachable only through System Link
+  - 88e6569f -> c06723c9  System Link on offline sockets; opt-in solo Fragile Alliance (kanelynch_fa_solo)
+  - 8ce7f1c4 -> 9d29508e  progress log: solo Fragile Alliance on Ryujinx (Flying High)
+  - b28a0267 -> f2196595  progress log: solo Fragile Alliance works on the console
+  - fb866bab -> 6e9f4d58  Solo Fragile Alliance on by default
+  - c7545ec1 -> bbe9c1f0  rc5 packaged
+  - 088fb229 -> ffe720a1  progress log: rc5 on the card
+  - e43d8adb -> 51a38d50  Co-op input: a second controller can join Kane & Lynch's split screen
+  - dd2c93b8 -> 6e253a18  Co-op split screen: clears keep a viewport wider than the tile; guest sign-in on connect o
+  - d6dd12a6 -> 87e74832  Co-op NRO on the card
+  - cde4cf27 -> 3fa00b40  Notes: console co-op profile (CPU-bound in the game's threads)
+  - 661cf475 -> 619c8ae6  Notes: co-op on the console, second profile (every stage near the frame at stock clocks)
+  - 43b0119e -> 166d973b  Co-op: handheld dynamic resolution while the split screen is on (kanelynch_coop_dynamic_re
+  - 2c0f2d7d -> 8d41728d  Notes: co-op dynamic resolution on the console (CPU-bound, no step down)
+  - 6b802ecb -> 8f10238e  docs: FF XIII-2 CPU ideas checked for co-op (fixed FP mode already on; co-op indirect cens
+  - 93ab0936 -> 9d5186f4  renut: the marked device compare survives SetFVF (renut_marked_deltas_own_declaration, on)
+  - 6ee0d6ee -> 9e6891b4  Default declaration at the device's own (0x2FA0); base handoff and console result of the S
+  - b282115f -> 8ad43d2f  docs: jc2nx / watchdogs-nx ideas checked; co-op thread priority test (worse 1 % lows, not 
+  - 4504e3f8 -> e29bef84  No console address in the repository: tools/autopilot.py takes --host or KANELYNCH_CONSOLE
+
