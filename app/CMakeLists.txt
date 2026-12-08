@@ -1177,7 +1177,7 @@ if(REXGLUE_PLATFORM_SWITCH)
     rexglue_switch_add_nro(renut
         NAME "${RENUT_GAME_NAME}"  # port 193: set once, above
         AUTHOR "Iqbalriz"  # kanelynch-nx (2026-12-08, the user: "change the author nro name to iqbalriz")
-        VERSION "1.0.2"
+        VERSION "1.0.0"  # kanelynch-nx (2026-12-08, the user: "Make it 1.0.0"): the first release; 1.0.2 was katamari-nx's
         ${RENUT_ICON_ARG})
 endif()
 

@@ -3,7 +3,7 @@
 <h1 align=center>kanelynch-nx</h1>
 
 <p align=center>Kane &amp; Lynch: Dead Men (Xbox 360) on the Nintendo Switch, as homebrew.<br>
-Version 1.0.0-rc6 by Iqbalriz.</p>
+Version 1.0.0 by Iqbalriz.</p>
 
 ## Install
 

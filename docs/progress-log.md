@@ -302,3 +302,16 @@ Continued (2026-12-08):
 - Console run 2 (the page's new 95 % cache, 21,391,808 bytes, bnx6): kept (its index rewritten with the page's 1,806 records); 21,518,412 bytes after the session: about 10 variants compiled during play.
 - The installer's release 1.0.0-rc6 committed (kanelynch-nx-installer 514c87c; test/check_release.py: 6 of 6). Both levels: test/full_node.mjs --reference and test/check_zip.py OK.
 - On the way: E: filled up during the tests (46 GB free to 0; this work's files about 10 GB: E:/klpgo, E:/tools/emsdk); the user freed space. Python 3.12 is no longer on this PC; 3.14 got lz4 (pip --user) for the installer's check_zip.py.
+
+## 2026-12-08: README in pgr3-nx's form, version 1.0.0
+
+- The user: "i want our readme template is like this" (pgr3-nx and pgr3-nx-installer's READMEs). README.md rewritten in
+  pgr3-nx's form (it was the base's Katamari README); the cover as docs/icon.jpg, as pgr3-nx shows its own. The
+  installer's README and page icon the same way (its commit 6a74408).
+- The user: "Make it 1.0.0". The NRO's NACP said 1.0.2, katamari-nx's version from the base's CMake: app/CMakeLists.txt
+  now says 1.0.0. The release NRO was not rebuilt: nacptool --create with 1.0.2 gives rc6's NACP byte for byte, so the
+  1.0.0 NACP (one byte different, NACP 0x3064) was put in its place, as elf2nro would. NRO sha256 c0fa2d57...e696 (the
+  installer's release 1.0.0, commit 3731d40); E:\klpgo\use1's renut.nro and renut.nacp replaced with it.
+- E:\klpgo\use1's .ninja_log is gone: a dry run with devkitPro's msys ninja (older log format than the VS ninja that
+  built the folder) deleted it ("build log version is too old; starting over"). The next build there compiles
+  everything again; build use1 with the VS ninja only.
