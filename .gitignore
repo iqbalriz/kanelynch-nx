@@ -48,5 +48,6 @@ pgo/*
 # 2026-11-11 (port 81): the in-place copies' form has a profile of its own (CMake BANJO_PGO_DIR_IN_PLACE), kept the same way
 pgo-inplace/*
 !pgo-inplace/*.gcda
-# kanelynch-nx (2026-12-08): the NRO icon is the game's cover art (game material is never committed)
+# kanelynch-nx (2026-12-08): the NRO icon is the game's cover art, kept out here; the README shows the same picture as
+# docs/icon.jpg, as pgr3-nx's README shows its cover (2026-12-08, the README in pgr3-nx's form)
 tools/switch/icon/*.jpg
