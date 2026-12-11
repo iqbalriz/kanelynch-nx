@@ -1188,3 +1188,14 @@ indirect-call census that includes co-op. Neither gives co-op anything, so no ne
     825AEFF8 / 825AF0C0) makes the main thread wait for their work in bursts.
 - Not adopted: equal priorities (the default) stay. This adds to the base's "measured: no gain" row for
   switch_thread_priorities: Kane & Lynch co-op, worse 1 % lows.
+
+## License files: the template's Katamari text replaced (2026-12-11, the user: "Yes, fix Kane & Lynch")
+
+Found while making transformers-nx 1.2.0: the installer's release/LICENSES.txt was still the installer template's
+(titled KATAMARI-NX, naming katamari-nx.nro and its source). The installer never put it in a package (the manifest
+does not name it), so no player had it, but it is on the repository and the page's site. Now kanelynch-nx's: its
+header and credits (the base and its ports, Ridge Racer 6 Recomp with its BSD text), the GPL section's list, and the
+source links for reNut's adaptation, uam's patches and the LGPL relink. THIRD_PARTY_NOTICES.md's template lines fixed
+too: the copyright line (the base's code ChanseyIsTheBest's, this port's Iqbalriz's), the installer
+(kanelynch-nx-installer) and the trademark line (Kane & Lynch: Dead Men; the Switch icon and docs/icon.jpg).
+app/icon/app.ico (the PC build's icon, the base's) is not described there and was not checked. Not pushed.

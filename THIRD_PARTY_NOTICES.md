@@ -1,8 +1,9 @@
 # Third-party notices
 
 This port is built on the work of other projects. Their licenses apply to their code and to the parts of this repository
-derived from it. New code written for this port is copyright (c) 2026 ChanseyIsTheBest and is under the license of the
-folder it is in (see below).
+derived from it. New code written for the base it started from ([renut_nx_ultimate_base](https://github.com/ChanseyIsTheBest/renut_nx_ultimate_base))
+is copyright (c) 2026 ChanseyIsTheBest, and new code written for this port is copyright (c) 2026 Iqbalriz; each is under
+the license of the folder it is in (see below).
 
 ## Projects this port is derived from
 
@@ -88,13 +89,14 @@ Everything needed to rebuild and relink the NRO with a modified version of eithe
 
 ## The installer page
 
-The installer page is its own repository, [katamari-nx-installer](https://github.com/ChanseyIsTheBest/katamari-nx-installer).
+The installer page is its own repository, [kanelynch-nx-installer](https://github.com/iqbalriz/kanelynch-nx-installer).
 Its WebAssembly shader translator is built from `app/thirdparty/reblue-XenosRecomp` and `tools/renut_hlsl_frontend.cpp` of
 this repository (with [Emscripten](https://emscripten.org): MIT and the University of Illinois/NCSA license); its other
 components are listed in its `NOTICES.md`.
 
 ## Trademarks
 
-Beautiful Katamari is a trademark of Bandai Namco Entertainment; the icon (`tools/switch/icon/katamari_icon.jpg`,
-`app/icon/app.ico`) is its cover artwork, © Bandai Namco. Nintendo Switch is a trademark of Nintendo. Xbox 360 is a
+Kane & Lynch: Dead Men, developed by IO Interactive and published by Eidos Interactive, and its names are trademarks of
+their owners; the Switch icon (`tools/switch/icon/kanelynch_icon.jpg`, and `docs/icon.jpg` for the README) is the
+game's cover artwork, © its owners. Nintendo Switch is a trademark of Nintendo. Xbox 360 is a
 trademark of Microsoft. This project is not affiliated with or endorsed by any of them.
