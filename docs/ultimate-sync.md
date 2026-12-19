@@ -109,9 +109,27 @@ The hunks that hold transformers-nx's device layout (XDK 2.0.5426) were left out
 
 No file of the base is older here without one of these reasons.
 
-**Not run yet.** These wait for the rebuild:
-- the host generator, codegen, post_codegen (batch 8, inline_save_rest), the PC build and its verify;
-- the host uam and the shader package;
+**Added after the merge.**
+- **Natives (c4cfffe1).** The base's natives library (natives/, tools/natives_find.py) finds 329 of its functions in
+  this game (out/natives_found.csv: 70 C runtime, 207 XAudio2, 41 XAudio, 9 D3D, 2 game; XDK 2.0.6132, as PGR4). Three
+  C runtime ones are hooked as hand natives (hand.txt, localized.txt): memcpy 825D5820 (N&B's 82C111C0 words), memset
+  825D7890 (Katamari's 827E7A40 words) and memmove 825D0810 (Bangai-O's 82424250, as transformers-nx has it; it hands
+  dst < src to the memcpy native and declines dst > src).
+- **One bulk copy out.** sub_82309D78's localized copy returns another r3 than the original (copy 0xD5B58B00,
+  original 0x712AA0E0, 3 passes in a row in verify_rebase2). The original's exits return its input r3 (`mr r3,r25`).
+  It is now an `# out:` line in localized_bulk.txt; docs/base-handoff.md has it for the base.
+
+**Checks run (PC, RENUT on, hooks on).** Codegen 165 written, 0 errors; post_codegen in full (batch 8, inline_save_rest:
+236 stubs, 28,188 sites); the PC build 0 errors. Verify runs of 420 s with the menu script:
+- verify_rebase1 (no script: title screen only): 0 differences.
+- verify_rebase2: 1 difference, sub_82309D78 (above).
+- verify_rebase3 (without it): 0 differences. 798 copies reached; 795 of 806 bulk; 211 M calls compared; the three
+  natives 0 differences (7.1 M, 1.0 M, 0.27 M calls); every self-check 0 (flush mode 1.78 B checks, generated code,
+  the r1 mirror 1.12 B calls, call reloads, stack forwards). The one error line is the ResolvePath one older runs have
+  too. Gameplay in the first mission, to a mission-failed screen.
+
+**Not run yet:**
+- the host uam (rebuilt) and the shader package;
 - the Switch build, and a Ryujinx run against 1.0.0.
 
 The release needs PGO trained again: pgo-inplace/ was trained on 1.0.0's code. The console A/B against 1.0.0 waits for

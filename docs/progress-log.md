@@ -315,3 +315,7 @@ Continued (2026-12-08):
 - E:\klpgo\use1's .ninja_log is gone: a dry run with devkitPro's msys ninja (older log format than the VS ninja that
   built the folder) deleted it ("build log version is too old; starting over"). The next build there compiles
   everything again; build use1 with the VS ninja only.
+- 2026-12-19/20: the rebase onto base 4618885d (ports 554-987), see docs/ultimate-sync.md: graft and merge (c62acfc6),
+  transformers-nx's general fixes (3a7204c7), the natives library's memcpy / memset / memmove (c4cfffe1). PC verify:
+  verify_rebase2 found one bulk copy (sub_82309D78) returning another r3, left out; verify_rebase3 0 differences,
+  gameplay in the first mission.

@@ -15,6 +15,7 @@
 # out: 825AF798 inlines 825AF8D0's spin-wait
 # out: 82148A28 the guard: a stored NaN's sign differs (copy 0xFF, original 0x7F at the float's top byte), 3 passes in a row
 # out: 82148860 the guard (verify_bulk5, 2026-12-06): a stored NaN's sign differs (copy 0x7F, original 0xFF at the float's top byte), 3 passes in a row; as 82148A28
+# out: 82309D78 the guard (verify_rebase2, 2026-12-20, the rebase onto base 4618885d): the copy returns another r3 (copy 0xD5B58B00, original 0x712AA0E0, its own input r3 kept in r25), 3 passes in a row; 3 console samples
 826A55F0 648 console samples, 1072 instructions, 7 direct callees
 8291EAB0 459 console samples, 1110 instructions, 9 direct callees
 821C3D60 303 console samples, 4990 instructions, 27 direct callees
@@ -512,7 +513,6 @@
 823BF5B8 3 console samples, 312 instructions, 4 direct callees
 82468E78 3 console samples, 806 instructions, 28 direct callees
 8222B5B8 3 console samples, 46 instructions, 2 direct callees
-82309D78 3 console samples, 196 instructions, 9 direct callees
 82156FE8 3 console samples, 96 instructions, 1 direct callees
 8215E2C8 3 console samples, 222 instructions, 6 direct callees
 822A4EE8 3 console samples, 178 instructions, 7 direct callees
