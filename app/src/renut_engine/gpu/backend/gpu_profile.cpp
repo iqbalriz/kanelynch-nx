@@ -141,6 +141,7 @@ constexpr size_t kMaxDiagEvents = 8192;
 std::vector<std::string> g_diag_events;
 std::vector<uint64_t> g_diag_label_draws;
 std::string g_diag_deko3d_trace;
+std::string g_diag_timeline;  // transformers-nx (2026-12-09): the captured frame's spans in order (section 6)
 bool g_diag_prev_deko_trace = false;
 
 #if defined(PLUME_DEKO3D)
@@ -363,6 +364,14 @@ std::string WriteDiagCaptureFile(const std::vector<uint64_t> *frame_ns, bool has
                g_diag_events.size(), g_diag_events_dropped, g_diag_draw_ordinal);
   for (const std::string &ev : g_diag_events) {
     std::fprintf(f, "%s\n", ev.c_str());
+  }
+
+  // transformers-nx (2026-12-09, diagnostic): every timestamp span of the frame in order, not summed by label, so a
+  // chain of small passes (Transformers' bloom pyramid: 16 rounds of clear, draw and resolve) shows each step's own
+  // time; with renut_gpu_profile_counters, each span's pixel shader invocations too.
+  if (!g_diag_timeline.empty()) {
+    std::fprintf(f, "\n=== 6. CAPTURED FRAME TIMESTAMP SPANS IN ORDER ===\n");
+    std::fprintf(f, "%s", g_diag_timeline.c_str());
   }
 
   std::fclose(f);
@@ -757,12 +766,32 @@ void Collect(VideoState &s, uint32_t index) {
         if (lbl < frame_ns.size())
           frame_ns[lbl] += ns[i + 1] - ns[i];
       }
+      // transformers-nx (2026-12-09, diagnostic): section 6, the spans in order: mark, list, start and length in
+      // microseconds from the frame's first mark, pixels shaded (with the counters), label.
+#if defined(PLUME_DEKO3D)
+      const volatile uint64_t *frag = slot.frag_pool ? plume::Deko3DQueryPoolWords(slot.frag_pool.get()) : nullptr;
+#else
+      const volatile uint64_t *frag = nullptr;
+#endif
+      g_diag_timeline.clear();
+      g_diag_timeline += "mark list   start_us     len_us   pixels  label\n";
+      for (uint32_t i = 0; i + 1 < marks_used; ++i) {
+        if (slot.labels[i] == kEndOfList || slot.lists[i] != slot.lists[i + 1] || ns[i + 1] < ns[i])
+          continue;
+        const uint32_t lbl = slot.labels[i];
+        const uint64_t px = frag && frag[(i + 1) * 2] >= frag[i * 2] ? frag[(i + 1) * 2] - frag[i * 2] : 0;
+        g_diag_timeline += fmt::format("{:4} {:4} {:10.1f} {:10.1f} {:8}  {}\n", i, slot.lists[i],
+                                       double(ns[i] - ns[0]) / 1000.0, double(ns[i + 1] - ns[i]) / 1000.0,
+                                       frag ? std::to_string(px) : std::string("-"),
+                                       lbl < g_names.size() ? g_names[lbl] : std::string("?"));
+      }
     }
     const std::string status = WriteDiagCaptureFile(ns ? &frame_ns : nullptr, has_timestamps && ns != nullptr,
                                                     marks_used, marks_dropped);
     std::vector<std::string>().swap(g_diag_events);
     std::vector<uint64_t>().swap(g_diag_label_draws);
     std::string().swap(g_diag_deko3d_trace);
+    std::string().swap(g_diag_timeline);
     {
       std::lock_guard<std::mutex> lock(g_diag_mutex);
       g_diag_status = status;

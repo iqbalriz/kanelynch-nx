@@ -1111,7 +1111,11 @@ extern "C" void RexSpecLoadReport(FILE* f) {
 
 // One such load where nothing is (behind the last physical view's end), for the log at the start: 0, or the program is gone and
 // the crash report says where. The only place the handler's way out is taken on purpose.
+// transformers-nx (2026-12-13): 0xFFFFFFFE without trying when the program has no look-ahead but this one (no prefetch
+// rules: app/src/cpu/hot/prefetch_ahead.txt empty). The fault it makes on purpose is not handed to the program by
+// Ryujinx (InvalidAccessHandler; the emulator stopped at the first frame), and with no rules nothing depends on it.
 extern "C" uint32_t RexSpecLoadSelfTest(void) {
+  if (__stop_rex_spec_load - __start_rex_spec_load <= 1) return 0xFFFFFFFEu;
   if (!RexGmBase()) return 0xFFFFFFFFu;
   uint32_t v = 0xFFFFFFFFu;
   __asm__ __volatile__(

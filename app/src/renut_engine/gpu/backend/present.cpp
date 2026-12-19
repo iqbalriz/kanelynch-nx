@@ -1103,6 +1103,9 @@ void PresentGeneratedLocked(VideoState &s, const PresentImage &image) {
 
 // Records the back-buffer pass and presents. Caller holds s.mutex.
 void PresentLocked(VideoState &s, const PresentImage *image, uint64_t swap = 0) {  // port 957: swap
+  // transformers-nx (transformers_renut_tiled_strips; put back 2026-12-13: the 663-733 merge took the base's present.cpp
+  // and lost it): the held strip resolves made before the frame is read, by the capture, the scan-out or LSFG.
+  FlushHeldStripsIfAnyLocked();
   g_present_staged = false;
   // Logs, once, why the GPU stopped if an earlier submission faulted.
   ReportDeviceLost(s.device.get());

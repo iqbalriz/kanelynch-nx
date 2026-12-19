@@ -238,6 +238,7 @@ def main():
     # memset, and tools/localize_native.py knows the memset's store, not REX_DCBZ128).
     # renut-ultimate (2026-12-09, game-code idea 16): the generated tree's card runs are the very last step (after
     # tools/tail_calls.py, whose tail calls they wrap): out before anything else.
+    run(tool('inline_save_rest.py'), '--gen', gen, '--restore')  # transformers-nx (2026-12-17): after fixed_ctx.py, last
     run(tool('fixed_ctx.py'), '--gen', gen, '--restore')  # game-code idea 267: the very last step
     run(tool('stack_vectors.py'), '--gen', gen, '--restore')  # game-code idea 268: the one before it
     run(tool('tiny_calls.py'), '--gen', gen, '--restore')  # game-code idea 254: the one before that
@@ -592,6 +593,11 @@ def main():
     # after it (the pch gets its macros, the hot copies their sites). RENUT_CODEGEN_BATCH8=0: none; RENUT_CODEGEN_BATCH8_OFF=i310,i412:
     # these edits off; RENUT_CODEGEN_BATCH8=i310,i412: only these. Not a scratch or module run (they return above).
     run(tool('codegen_batch8.py'), '--gen', gen)
+    # transformers-nx (2026-12-17, watchdogs-nx's Wave 13): the register save and restore helpers' straight-line bodies at
+    # their callers (always-inline copies in rex_save_rest_inl.h); after fixed_ctx.py and codegen_batch8.py (the
+    # base's port 906, which was written against the text fixed_ctx.py leaves), so they are copied in their final text
+    # (RENUT_INLINE_SAVE_REST=0: none).
+    run(tool('inline_save_rest.py'), '--gen', gen)
     config = open(os.path.join(APP, 'renut_config.toml'), encoding='utf-8').read()
     extras = [name for key, name in (('non_volatile_as_local', 'non-volatile locals'), ('non_argument_as_local', 'non-argument locals'),
                                      ('fp_mode_lookahead', 'fp mode lookahead'), ('div_inline', 'CPU rounds 1-3'))

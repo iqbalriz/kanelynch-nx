@@ -3151,6 +3151,7 @@ uint32_t CubeTwinSlotLocked(uint32_t index_word, const TextureFetch &fetch) {
 }
 
 void ReleaseHostTextureLocked(u32 texture_va) {
+  FlushHeldStripsIfAnyLocked();  // transformers-nx (transformers_renut_tiled_strips): before anything of the texture goes
   DropAltResolveForVaLocked(texture_va);  // port 972
   // Port 614: a texture's own-address depth read (its slot | 2) goes with it.
   if (!(texture_va & 3))
@@ -3230,6 +3231,125 @@ void TransitionTextureSlowLocked(HostTexture *texture, plume::RenderTextureLayou
   cmd->barriers(copy || from_copy ? plume::RenderBarrierStage::COPY : plume::RenderBarrierStage::GRAPHICS,
                 plume::RenderTextureBarrier(texture->texture.get(), layout));
   texture->layout = layout;
+}
+
+// transformers-nx (2026-12-09, transformers_renut_level_textures; Ryujinx emu_pyramid1, docs/transformers-notes.md "The
+// bloom pyramid's cost found"): a colour resolve into mip level N > 0 of a 2D texture, and a fetch of that one level.
+// A resolve destination is made from its header (ResolveTarget), which has one level: Transformers' bloom pyramid
+// resolves into levels 1-4 of 82888080 (640x704) and 82887DB0 (1280x704) and reads each back through a fetch whose mip
+// range is that level alone. The level resolve was dropped (a destination of another format: the converting draw takes
+// level 0 only) or drawn into level 0's corner (the same format: DrawResolveCopy has no level), and every round read
+// level 0, the full-size image (the corner copies of renut_post_process_precision "Game"; with "High" a bloom made from
+// the full-size scene, and ~5.7 ms of a 23.9 ms frame on the Switch). Here each resolved level has its own one-level
+// texture in the resolve's format: the resolve writes it as a level-0 resolve (every path a level-0 resolve has), and
+// a fetch whose mip range is that level (MinMipLevel == N, MaxMipLevel N or the base map only) samples it as level 0.
+// A level never resolved, a fetch over several levels and everything else: as before. In-run A/B: target 451.
+REXCVAR_DEFINE_BOOL(transformers_renut_level_textures, true, "Transformers/Renut",
+                    "NOT pixel-identical to before (the console's picture): a colour resolve into mip level 1-15 of a "
+                    "2D texture writes that level (its own one-level texture), and a fetch of that one level reads it. "
+                    "Before, the resolve was dropped or drawn into level 0's corner and the fetch read level 0 (the "
+                    "bloom pyramid: a full-size image read at each step). false: as before. Read at start")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
+namespace {
+struct LevelTexture {
+  std::unique_ptr<HostTexture> tex;
+  u32 base_page = 0;          // the level-0 texture's base page and size when made: a header reused for another
+  u32 width0 = 0, height0 = 0;  // texture does not read it
+};
+std::unordered_map<uint64_t, LevelTexture> g_level_textures;
+uint64_t g_level_made = 0, g_level_binds = 0;
+inline uint64_t LevelKey(u32 texture_va, u32 level) { return uint64_t(texture_va) << 4 | level; }
+
+// The level texture a fetch of 'texture_va' reads (fetch: the description BindTextureLocked took), or null.
+HostTexture *LevelTextureFor(u32 texture_va, const TextureFetch &device_fetch, const TextureFetch &fetch) {
+  if (g_level_textures.empty() || !texture_va || (texture_va & 3u) || !ResolveLevelTexturesOn())
+    return nullptr;
+  const u32 level = device_fetch.MinMipLevel();
+  if (level == 0 ||
+      (device_fetch.MaxMipLevel() != level && device_fetch.MipFilter() != TextureFilter::BaseMap))
+    return nullptr;
+  auto it = g_level_textures.find(LevelKey(texture_va, level));
+  if (it == g_level_textures.end() || !it->second.tex || !it->second.tex->texture)
+    return nullptr;
+  u32 w = 0, h = 0, d = 0;
+  fetch.Size(w, h, d);
+  if (it->second.base_page != fetch.BasePage() || it->second.width0 != w || it->second.height0 != h ||
+      fetch.Dimension() != TextureDimension::Tex2D || fetch.Stacked())
+    return nullptr;
+  return it->second.tex.get();
+}
+}  // namespace
+
+bool ResolveLevelTexturesOn() {
+  static const bool on = REXCVAR_GET(transformers_renut_level_textures);
+  const bool now = on && banjo::renut_gpu::g_ab_off_plain != 451;
+  static bool last = now;
+  if (now != last) {  // the A/B half changed: every memoised bind is asked again
+    last = now;
+    ++g_texture_epoch;
+  }
+  return now;
+}
+
+HostTexture *GetResolveLevelTextureLocked(u32 texture_va, u32 level, plume::RenderFormat format, RenderScale scale,
+                                          const d3d::TextureFetchConstant *header_format) {
+  if (!texture_va || (texture_va & 3u) || level == 0 || level > 15 || !ResolveLevelTexturesOn())
+    return nullptr;
+  if (!header_format) {
+    const auto *header = GuestPtr<const d3d::BaseTexture>(texture_va);
+    if (!header)
+      return nullptr;
+    header_format = &header->Format;
+  }
+  const TextureFetch fetch = TextureFetch::FromHeader(*header_format);
+  if (!fetch.IsTexture() || fetch.Dimension() != TextureDimension::Tex2D || fetch.Stacked() || fetch.Border())
+    return nullptr;
+  u32 w = 0, h = 0, d = 0;
+  fetch.Size(w, h, d);
+  const u32 lw = std::max(1u, w >> level), lh = std::max(1u, h >> level);
+  // The level's own description: its size, one level.
+  TextureFetch lf = fetch;
+  lf.dword[2] = (lf.dword[2] & ~0x3FFFFFFu) | (lw - 1) | (lh - 1) << 13;
+  lf.dword[4] &= ~(0xFFu << 2);
+  LevelTexture &e = g_level_textures[LevelKey(texture_va, level)];
+  HostTexture *t = e.tex.get();
+  const bool fits = t && t->texture && t->host_format == format && t->scale == scale && t->width == lw &&
+                    t->height == lh && t->alloc_width == scale.Size(lw) && t->alloc_height == scale.Size(lh) &&
+                    e.base_page == fetch.BasePage() && e.width0 == w && e.height0 == h;
+  if (!fits) {
+    if (t) {
+      Retire(*t);
+      e.tex.reset();
+    }
+    auto made = std::make_unique<HostTexture>();
+    made->guest_va = texture_va;
+    MaskedDesc(lf, made->desc);
+    if (!Create(*made, lf, true, format, (lf.Swizzle() & 7) != 0, scale, true)) {
+      Retire(*made);
+      g_level_textures.erase(LevelKey(texture_va, level));
+      return nullptr;
+    }
+    if (plume::RenderCommandList *cmd = Video::CommandListLocked()) {
+      TransitionTextureLocked(made.get(), plume::RenderTextureLayout::COLOR_WRITE);
+      cmd->discardTexture(made->texture.get());
+    }
+    e.tex = std::move(made);
+    e.base_page = fetch.BasePage();
+    e.width0 = w;
+    e.height0 = h;
+    ++g_texture_epoch;
+    BumpTexturePage(fetch.BasePage());
+    if (const uint64_t n = ++g_level_made; n <= 16 || (n & (n - 1)) == 0)
+      RGPU_INFO("[renut] level {} of {:08X} ({}x{}) made as its own {}x{} texture, format {} "
+                "(transformers_renut_level_textures; {} made, {} binds so far)",
+                level, texture_va, w, h, lw, lh, int(format), n, g_level_binds);
+    t = e.tex.get();
+  }
+  t->gpu_written = true;
+  t->uploaded = true;
+  t->used_frame = g_frame;
+  return t;
 }
 
 // Port 569 (textures.h).
@@ -3355,6 +3475,27 @@ TextureBinding BindTextureLocked(u32 texture_va, const TextureFetch &device_fetc
   // 2^adjust). Counted, so a log shows whether the game uses it (the "[renut] exponent adjust" line).
   if (const int adjust = fetch.ExpAdjust())
     banjo::renut_gpu::CountExpAdjust(adjust);
+  // transformers-nx (2026-12-09, transformers_renut_level_textures): a fetch of one resolved level reads that level's
+  // own texture (as a resolve's alias: nothing to check, its content is the resolve's).
+  if (HostTexture *level = LevelTextureFor(texture_va, device_fetch, fetch)) {
+    ++g_level_binds;
+    level->used_frame = g_frame;
+    TransitionTextureLocked(level, plume::RenderTextureLayout::SHADER_READ);
+    if (fx)
+      fx->transition[0] = level;
+    binding.dimension = level->dimension;
+    binding.slot = SlotForSwizzle(*level, swizzle);
+    if (level->handed_from || level->held_current) {
+      const uint32_t handed = DepthHandOverSlotLocked(
+          *level, SwizzleMapping(swizzle, level->view_swap_red_blue, level->host_format), fx);
+      if (handed != UINT32_MAX)
+        binding.slot = handed;
+    }
+    binding.scale = level->scale;
+    binding.lod_scale = RenderScale{};
+    binding.level_view = true;
+    return binding;
+  }
   if (HostTexture *resolved = ResolvedAlias(texture_va, fetch, desc)) {
     resolved->used_frame = g_frame;
     if (resolved->words) {

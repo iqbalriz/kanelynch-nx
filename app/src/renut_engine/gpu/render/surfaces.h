@@ -293,6 +293,8 @@ int StackHeaderModeNow();
 // pgr4-nx (2026-12-09, the inlining pass): inline (a 12-byte call, 0.20 % of PGR4's line-bench render thread in e95).
 extern const StackHeaderSet *g_replay_stack_headers;
 inline void SetReplayStackHeaders(const StackHeaderSet *set) { g_replay_stack_headers = set; }
+// transformers-nx (2026-12-09): the set now in force, or null (transformers_renut_tiled_strips reads it).
+inline const StackHeaderSet *ReplayStackHeaders() { return g_replay_stack_headers; }
 // blur-nx (2026-11-10, port 76; its key 216: blur_renut_sample_grid_resolve): for a 4x or 2x colour surface, the
 // single-sampled target over the same EDRAM base with the same host format and scale whose pixels are its samples (4x:
 // twice the pitch; 2x: the same pitch, twice the rows), or nullptr.

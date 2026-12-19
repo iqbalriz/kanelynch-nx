@@ -3909,6 +3909,8 @@ void BanjoTlbTestTick() {
     guessed = true;
     const uint32_t v = RexSpecLoadSelfTest();
     if (v == 0) REXLOG_INFO("[prefetch] a look-ahead's read where nothing is: 0, and the program goes on (as it should)");
+    else if (v == 0xFFFFFFFEu)  // transformers-nx: sdk exception_handler_switch.cpp
+      REXLOG_INFO("[prefetch] no look-ahead in this program (no prefetch rules): the self-test's read not made");
     else REXLOG_ERROR("[prefetch] a look-ahead's read where nothing is gave {:08X}: the exception handler did not take it", v);
   }
   const int32_t seconds = REXCVAR_GET(banjo_tlb_test_s);

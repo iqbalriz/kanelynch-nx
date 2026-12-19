@@ -554,6 +554,9 @@ extern "C" void rex_input_show_controller_applet() {
 }
 static_assert(rex::input::switchpad::kNoNumber == rex::input::DeviceInfo::kNoPlayerNumber);  // port 806
 
+// transformers-nx (2026-12-17, from gtav-nx 31c3a9a3): the pad a slot reports while its controller is briefly gone.
+const X_INPUT_GAMEPAD kNeutralGamepad{};
+
 struct SwitchInputDriver::Slot {
   HidNpadIdType npad_id = HidNpadIdType_No1;
   PadState pad{};
@@ -1209,6 +1212,12 @@ void SwitchInputDriver::Poll(size_t index) {
     }
     const int64_t absent_ms = (now - slot.disconnected_since_ns) / 1000000;
     if (grace_ms > 0 && absent_ms < grace_ms && connection_counter_ == slot.disconnected_at_count) {
+      // transformers-nx (2026-12-17, gtav-nx 31c3a9a3): the game sees a neutral pad during the grace time, not the last
+      // buttons and sticks held (a controller that dropped with the stick pushed kept the player walking).
+      if (std::memcmp(&slot.state.gamepad, &kNeutralGamepad, sizeof(kNeutralGamepad)) != 0) {
+        slot.state.gamepad = kNeutralGamepad;
+        slot.state_changed = true;
+      }
       return;
     }
     REXLOG_INFO("SwitchInputDriver: pad {} absent for {} ms: reported disconnected{}", index, absent_ms,

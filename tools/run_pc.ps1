@@ -28,7 +28,10 @@ $args = @("--log_file=$log", "--audio_mute=true", "--window_start_minimized=$min
           "--nfsmw_captura_cada_s=$Every", "--nfsmw_captura_max=$MaxCaptures", "--log_file_writer=false") +
         @(if ($License -ge 0) { "--license_mask=$License" }) +
         @(if ($Update) { "--update_data_root=$Update" }) +
-        @($Extra -split ' ' | Where-Object { $_ })
+        # transformers-nx (2026-12-09; base handoff 2): -Extra split at spaces outside double quotes, the quotes then
+        # dropped, so a key can name a path with a space; the line below quotes such an argument again for
+        # Start-Process. Without quotes nothing changes.
+        @([regex]::Matches($Extra, '(?:[^\s"]+|"[^"]*")+') | ForEach-Object { $_.Value -replace '"', '' })
 # banjo-nx (2026-11-19): Start-Process joins -ArgumentList's elements with spaces and quotes none of them, so a path
 # with a space ("D:\Banjo kazooie port\...") split into two arguments and the run wrote no log.
 $args = @($args | ForEach-Object { if ($_ -match ' ' -and $_ -notmatch '^".*"$') { '"' + $_ + '"' } else { $_ } })

@@ -468,6 +468,14 @@ void ReadClearViewport(const u8 *device_state, float viewport[4]);
 void ClearTargetsLocked(const u32 *target_words, const float *viewport, u32 flags, const ClearRect *rect,
                         const float color[4], float depth, u32 stencil);
 void ReadResolveTargets(const u8 *device_state, u32 targets[kResolveTargetWords]);
+// transformers-nx (2026-12-09, transformers_renut_tiled_strips): the strip resolves of a tiled target held back (see
+// draw.cpp) are run now, as they came. Called before anything that could read or change their targets or destinations.
+void FlushHeldStripsLocked();
+extern bool g_held_strips_any;
+inline void FlushHeldStripsIfAnyLocked() {
+  if (g_held_strips_any) [[unlikely]]
+    FlushHeldStripsLocked();
+}
 void ResolveTargetsLocked(const u32 *targets, u32 flags, const ClearRect *source_rect,
                           u32 dest_texture_va, const d3d::TextureFetchConstant *dest_format,
                           i32 dest_x, i32 dest_y, u32 dest_level, u32 dest_slice,

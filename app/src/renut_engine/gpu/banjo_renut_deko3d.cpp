@@ -38,6 +38,13 @@
 // Port 558 (watchdogs-nx, itsv1eds/watchdogs-nx at 8b9573a9, 2026-12-03): plume's Deko3DOptions::discardClears,
 // warpScratchKB and uamMaxGlslKB (plume_deko3d.h says what each does).
 // Port 591 (Theft4-NX U45, ffaa3ac; plume's Deko3DOptions::compileLendDrawOnly says why).
+// transformers-nx (2026-12-10, console_sync662): the shader package (deko3d_glsl.bin), the DKSH cache and deko3d.log
+// read and written in this folder (relative to the NRO's, or absolute) instead of beside the NRO. A test of a build
+// whose translator or uam differs from the player's then leaves the player's own files as they are. "": beside the NRO.
+REXCVAR_DEFINE_STRING(transformers_deko3d_files_folder, "", "Banjo/Renut",
+                      "The folder of the shader package, the DKSH cache and deko3d.log (relative to the NRO's, or "
+                      "absolute). Empty: beside the NRO")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(banjo_deko3d_compile_lend_draw_only, true, "Banjo/Renut",
                     "deko3d: a blocking shader compile raises the uam thread to the waiting thread's priority only when "
                     "that thread draws (the game stops for it); a background waiter (the pipeline prebuild worker) "
@@ -278,6 +285,12 @@ Package g_package;
 // renut-ultimate (port 62): whether the installer's package (version 2, OpenInstalled below) has the game shaders.
 bool InstalledPackageOk();
 
+// transformers_deko3d_files_folder's file: name in that folder, or beside the NRO.
+std::filesystem::path DekoFile(const std::string &name) {
+  const std::string folder = REXCVAR_GET(transformers_deko3d_files_folder);
+  return NextToExecutable(folder.empty() ? name : (std::filesystem::path(folder) / name).string());
+}
+
 Package &Open() {
   std::call_once(g_package.once, [] {
     Package &p = g_package;
@@ -287,7 +300,7 @@ Package &Open() {
     static std::vector<uint8_t> beside;
     const uint8_t *base = nullptr;
     size_t size = 0;
-    if (FILE *f = std::fopen(NextToExecutable("deko3d_glsl.bin").string().c_str(), "rb")) {
+    if (FILE *f = std::fopen(DekoFile("deko3d_glsl.bin").string().c_str(), "rb")) {
       PackageHeader h{};
       std::fseek(f, 0, SEEK_END);
       const long length = std::ftell(f);
@@ -397,7 +410,7 @@ bool ReadAt(FILE *f, long at, std::vector<T> &out, size_t count) {
 InstalledPackage &OpenInstalled() {
   std::call_once(g_installed.once, [] {
     InstalledPackage &p = g_installed;
-    const std::string path = NextToExecutable("deko3d_glsl.bin").string();
+    const std::string path = DekoFile("deko3d_glsl.bin").string();
     FILE *f = std::fopen(path.c_str(), "rb");
     if (!f) {
       REXLOG_INFO("[deko3d] no installed GLSL package ({}): the NRO's own shaders only", path);
@@ -802,10 +815,10 @@ void LoadCache() {
   // banjo-nx (2026-10-18): the code uam makes with other flags (banjo_deko3d_uam_prmt, banjo_deko3d_uam_gvn off) has a
   // cache of its own.
   const unsigned flags = Deko3DUamFlags(), flags2 = Deko3DUamFlags2();  // port 794: the second word, _x<it> when not 0
-  c.path = NextToExecutable(flags == 1471u && !flags2
-                                ? std::string("deko3d_shaders.bin")
-                                : "deko3d_shaders_f" + std::to_string(flags) +
-                                      (flags2 ? "_x" + std::to_string(flags2) : std::string()) + ".bin").string();
+  c.path = DekoFile(flags == 1471u && !flags2
+                        ? std::string("deko3d_shaders.bin")
+                        : "deko3d_shaders_f" + std::to_string(flags) +
+                              (flags2 ? "_x" + std::to_string(flags2) : std::string()) + ".bin").string();
   c.file = std::fopen(c.path.c_str(), "r+b");
   bool fresh = c.file == nullptr;
   if (c.file) {
@@ -1152,7 +1165,7 @@ void InstallShaderCache() {
   // log_level "off" (the user's PGO build: only the crash logs).
   static FILE *diag = REXCVAR_GET(log_level) == "off"
                           ? nullptr
-                          : std::fopen(NextToExecutable("deko3d.log").string().c_str(), "w");
+                          : std::fopen(DekoFile("deko3d.log").string().c_str(), "w");
   static std::mutex diag_mutex;
   static const bool writer = REXCVAR_GET(banjo_deko3d_log_writer);  // port 161
   DiagLogWriter::Instance().Open(diag);

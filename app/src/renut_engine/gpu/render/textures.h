@@ -233,6 +233,9 @@ struct TextureBinding {
   // them; the sampler takes it (SamplerSlotLocked).
   RenderScale lod_scale;
   bool hw_srgb = false;  // asura-nx (asura_renut_hw_srgb): the slot is an sRGB view; never true with the key off
+  // transformers-nx (2026-12-09, transformers_renut_level_textures): the slot is a guest level's own one-level texture:
+  // the sampler takes the fetch's mip range as level 0.
+  bool level_view = false;
   // Port 569: the bound view's own host format (an integer number format's range, render/texture_int_rule.h); UNKNOWN for
   // a raw-words view, a depth hand-over and the null texture, which read no integer range.
   plume::RenderFormat host_format = plume::RenderFormat::UNKNOWN;
@@ -379,6 +382,14 @@ void PrefetchTextureGuestExtent(const TextureFetch &fetch);
 HostTexture *GetResolveTextureLocked(u32 texture_va, plume::RenderFormat format, RenderScale scale,
                                      const d3d::TextureFetchConstant *header_format = nullptr,
                                      uint32_t cover_pixels = 0);
+
+// transformers-nx (2026-12-09, transformers_renut_level_textures): a colour resolve into mip level 'level' (1-15) of a
+// 2D texture: a one-level host texture of that level's size and the resolve's format, kept per (texture, level). The
+// resolve writes it as a level-0 resolve; a fetch of that texture whose mip range is that one level samples it
+// (BindTextureLocked). Null when the key is off or the header is not a plain 2D texture: the resolve goes on as before.
+HostTexture *GetResolveLevelTextureLocked(u32 texture_va, u32 level, plume::RenderFormat format, RenderScale scale,
+                                          const d3d::TextureFetchConstant *header_format = nullptr);
+bool ResolveLevelTexturesOn();
 
 // The same for a depth resolve: a kDepthResolveFormat target plus the guest
 // words (kDepthResolveWordsFormat), which a texture of a 32-bit 8_8_8_8

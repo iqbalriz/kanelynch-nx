@@ -1150,6 +1150,19 @@ void EnsurePresentThread(DkDevice dev) {
 
 }  // namespace
 
+// transformers-nx (2026-12-11, its 267e43dd; kept over the base's at the merge of ports 663-733): when the generator
+// cannot be made for the current settings (no shader cache: the player gave the installer no Lossless.dll), the frame
+// takes the usual present instead of the LSFG path's own image and present thread. Without it the game ran at 1-35 fps
+// with holds up to 1.9 s in Ryujinx with a mode on and no cache (the present thread pacing real frames only). The
+// settings that failed are remembered; a change of network, flow or size tries again.
+namespace {
+std::atomic<uint32_t> g_unavailable_settings{0};
+uint32_t SettingsKey() {
+  return 0x80000000u | (REXCVAR_GET(renut_lsfg_performance) ? 1u : 0u) | (uint32_t(REXCVAR_GET(renut_lsfg_flow)) << 1) |
+         (uint32_t(REXCVAR_GET(renut_lsfg_max_height)) << 8);
+}
+}  // namespace
+
 uint32_t Planned(bool, uint32_t swap_images) {
   const int mode = REXCVAR_GET(renut_lsfg_mode);
   static bool logged = false;
@@ -1178,6 +1191,10 @@ uint32_t Planned(bool, uint32_t swap_images) {
     said = true;
     g_renut_lsfg_hold_fps.store(0, std::memory_order_relaxed);
     return 0;
+  }
+  if (g_unavailable_settings.load(std::memory_order_relaxed) == SettingsKey()) {
+    g_renut_lsfg_hold_fps.store(0, std::memory_order_relaxed);  // port 742: the game's limiter holds no rate
+    return 0;  // transformers-nx: the usual present (no generator for these settings)
   }
   return 1u;  // x2 only (the user, 2026-12-05; x3 removed 2026-12-08); r111's modes 2 / 3 are x2 held at 25 / 20
 }
@@ -1367,7 +1384,8 @@ void SubmitFrame(plume::Deko3DSwapChain *swap, const DkImage &real, const FrameI
       st.gen->SetOutputs(&st.disp_gen[0][0]->image, &st.disp_gen[1][0]->image, dgw, dgh, gen_format);
     } catch (const std::exception &e) {
       st.failed_key = key;
-      REXLOG_WARN("[lsfg] unavailable: {} (real frames only)", e.what());
+      g_unavailable_settings.store(SettingsKey(), std::memory_order_relaxed);  // transformers-nx
+      REXLOG_WARN("[lsfg] unavailable: {} (the usual present until the network changes)", e.what());
     }
     st.history_refused = false;
   }
