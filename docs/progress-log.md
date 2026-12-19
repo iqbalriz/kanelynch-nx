@@ -319,3 +319,7 @@ Continued (2026-12-08):
   transformers-nx's general fixes (3a7204c7), the natives library's memcpy / memset / memmove (c4cfffe1). PC verify:
   verify_rebase2 found one bulk copy (sub_82309D78) returning another r3, left out; verify_rebase3 0 differences,
   gameplay in the first mission.
+- 2026-12-20: the rebase's Switch build: 338 shaders, the everyday NRO; DKSH cache tag now bnx7 (1.0.0's caches
+  refused), a bnx7 cache from console run 2's pipeline list (616 variants). Ryujinx: boot, title, attract movie, save,
+  main menu at 30 fps, no crash, the same as 1.0.0's NRO under the same script (neither takes player 1's scripted START
+  today). tools/make_katamari_tomls.py restored (the base's toml tools import it). PGO: E:\klpgo\build_gen2.bat.

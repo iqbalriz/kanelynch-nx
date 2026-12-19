@@ -128,9 +128,28 @@ No file of the base is older here without one of these reasons.
   the r1 mirror 1.12 B calls, call reloads, stack forwards). The one error line is the ResolvePath one older runs have
   too. Gameplay in the first mission, to a mission-failed screen.
 
-**Not run yet:**
-- the host uam (rebuilt) and the shader package;
-- the Switch build, and a Ryujinx run against 1.0.0.
+**The Switch build.** switch_shaders.ps1: 338 of 338 shaders. The everyday NRO (app/out/switch, build e90e7a48)
+builds. tools/make_katamari_tomls.py is the base's again: the port deleted it before 1.0.0, and the base's
+emu_toml_check.py, make_emu_toml.py and make_test_toml.py import its `apply`. Nothing else of it is used.
 
-The release needs PGO trained again: pgo-inplace/ was trained on 1.0.0's code. The console A/B against 1.0.0 waits for
-the user's word.
+**The DKSH cache tag is `uam110-sw8-bnx7` now** (1.0.0: bnx6). The rebased NRO refuses 1.0.0's cache and the
+installer page's, and replaces it with its own on the first run. out/rebase_cache/deko3d_shaders.bin is a bnx7 cache
+made from console run 2's pipeline list (card_backup/pipeline_list.bin: 8,905 pipelines, 616 variants, 0 failed). The
+installer needs its wasm uam rebuilt and CACHE_TAG `bnx7` before it can serve this build.
+
+**Ryujinx** (2026-12-20, out/emu_runs/emu_rebase1-5 and emu_rel100, emu_rel100b-c; the co-op script of emu_coopdyn1):
+- The rebased NRO boots, plays the intro, the title screen, the attract movie, loads the save and reaches the main
+  menu, at a steady 30 fps; no crash; no error line but the old ResolvePath one.
+- Neither it nor 1.0.0's NRO (the same toml, its own bnx6 cache and deko3d_glsl.bin) got past the menus today: player
+  1's scripted START on the title screen is not taken by either build (emu_rebase4 against emu_rel100c, the same
+  timing with a warm cache), while emu_coopdyn1 (2026-12-06) took it. The same in both builds, so the script, not the
+  rebase. Gameplay is covered by the PC verify above and waits for the console.
+- A release NRO needs its deko3d_glsl.bin beside it on the SD (emu_rel100 without it: shaders missing, black frames).
+
+**Not run yet:**
+- the PGO training of the rebased code (E:\klpgo\build_gen2.bat: the instrumented NRO, profile to
+  E:\klpgo\pgo-inplace2; 1.0.0's pgo-inplace is kept) and the release NRO (LTO + that profile);
+- a console A/B against 1.0.0 (both PGO + LTO);
+- the installer's sync (wasm uam, CACHE_TAG bnx7, the release files).
+
+pgo-inplace/ in the repository is still 1.0.0's. The console runs wait for the user's word.
