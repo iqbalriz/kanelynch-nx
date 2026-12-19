@@ -146,6 +146,8 @@ installer needs its wasm uam rebuilt and CACHE_TAG `bnx7` before it can serve th
   rebase. Gameplay is covered by the PC verify above and waits for the console.
 - A release NRO needs its deko3d_glsl.bin beside it on the SD (emu_rel100 without it: shaders missing, black frames).
 
+**The LTO link and port 981.** The instrumented NRO (PGO generate, LTO, the shaders inside) failed at the link: port 981's relative .incbin needs the assembler's -I <app>, which the LTRANS step lacked. app/CMakeLists.txt gives the LTO link the same -I (base-handoff.md); E:\klpgo\gen2\renut.nro then built (111,926,099 bytes).
+
 **Not run yet:**
 - the PGO training of the rebased code (E:\klpgo\build_gen2.bat: the instrumented NRO, profile to
   E:\klpgo\pgo-inplace2; 1.0.0's pgo-inplace is kept) and the release NRO (LTO + that profile);

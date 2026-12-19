@@ -1349,6 +1349,11 @@ if(REXGLUE_PLATFORM_SWITCH)
         set(_banjo_lto_compile -flto -fno-fat-lto-objects)
         set(_banjo_lto_link -flto=${BANJO_SWITCH_LTO_JOBS} -flto-partition=balanced -ffp-contract=off
                             -fno-strict-aliasing)
+        # kanelynch-nx (2026-12-20): port 981's .incbin paths are relative to app/, found through the assembler's
+        # -I <app> on those two sources; with LTO their top-level asm is assembled again at the link (LTRANS), which
+        # did not have it: "file not found: out/renut_switch/deko3d_glsl.bin" in an LTO build with the shaders inside
+        # (the PGO generate build). The link gets the same -I.
+        list(APPEND _banjo_lto_link "-Wa,-I${CMAKE_SOURCE_DIR}")
         if(RENUT_FIXED_CTX)  # game-code idea 267: the link has to know the register before its first function (GCC 16)
             list(APPEND _banjo_lto_link -ffixed-x27)
         endif()
