@@ -27,11 +27,25 @@
 #include <rex/system/kernel_state.h>
 #include <rex/system/thread_state.h>
 #include <rex/system/physical_widen_rule.h>  // port 543
+#include <rex/system/kernel_exact_rules.h>  // port 580
 #include <rex/system/xtypes.h>
 
 #include <rex/cvar.h>
 
 // Port 543 (wwe2k14-nx v1.0.1, its 0906b13f physical_alloc_widen_fallback; hardened): off, not exact.
+// Port 580 (upstream ReXGlue SDK v0.13.0's memory fixes 1d5997b and d027cc8, github.com/rexglue/rexglue-sdk, BSD-3-Clause;
+// the user's "see what you can port over from latest rexglue ... audit and harden").
+REXCVAR_DEFINE_BOOL(memory_query_exact, true, "Kernel",
+                    "Port 580 (upstream v0.13.0): NtQueryVirtualMemory reports the page holding the queried address and a "
+                    "protection only for committed pages; MmQueryAddressProtect answers 0 for a page not committed (and "
+                    "an address in no heap); NtProtectVirtualMemory returns the old protection as the console's page "
+                    "flags, not the host's. false: as before")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(memory_alloc_granularity_exact, true, "Kernel",
+                    "Port 580 (upstream v0.13.0 d027cc8): NtAllocateVirtualMemory with no base address rounds the size "
+                    "to pages and places the region on a 64 KB boundary, as the console does; the base rounded the size "
+                    "to 64 KB and placed it on a page boundary. false: as before")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(physical_alloc_widen_fallback, false, "Kernel",
                     "wwe2k14-nx (NOT exact: memory outside the window the game asked for): when a ranged physical "
                     "allocation (MmAllocatePhysicalMemoryEx with a min and a max address) finds no free run in its "
@@ -160,7 +174,9 @@ u32 NtAllocateVirtualMemory_entry(mapped_u32 base_addr_ptr, mapped_u32 region_si
       int32_t(*region_size_ptr) < 0 ? -int32_t(region_size_ptr.value()) : region_size_ptr.value();
   // Use 64KB allocation granularity when no base address is specified,
   // matching Xbox 360 behavior. With a base address, use the heap's page size.
-  adjusted_size = rex::round_up(adjusted_size, adjusted_base ? page_size : 64 * 1024);
+  // Port 580 (memory_alloc_granularity_exact): the size in pages, a region placed without a base on a 64 KB boundary.
+  static const bool granularity_exact = REXCVAR_GET(memory_alloc_granularity_exact);
+  adjusted_size = rex::round_up(adjusted_size, (adjusted_base || granularity_exact) ? page_size : 64 * 1024);
 
   // Allocate.
   uint32_t allocation_type = 0;
@@ -198,7 +214,8 @@ u32 NtAllocateVirtualMemory_entry(mapped_u32 base_addr_ptr, mapped_u32 region_si
   } else {
     bool top_down = !!(alloc_type & X_MEM_TOP_DOWN);
     heap = REX_KERNEL_MEMORY()->LookupHeapByType(false, page_size);
-    heap->Alloc(adjusted_size, page_size, allocation_type, protect, top_down, &address);
+    heap->Alloc(adjusted_size, granularity_exact ? std::max<uint32_t>(page_size, 64 * 1024) : page_size,
+                allocation_type, protect, top_down, &address);
   }
   if (!address) {
     // fable2-nx (2026-11-24): the game's own request, as it asked it (xmemory.cpp's [alloc] line has the heap's state).
@@ -289,7 +306,8 @@ u32 NtProtectVirtualMemory_entry(mapped_u32 base_addr_ptr, mapped_u32 region_siz
   *region_size_ptr = adjusted_size;
 
   if (old_protect) {
-    *old_protect = tmp_old_protect;
+    static const bool query_exact = REXCVAR_GET(memory_query_exact);  // port 580: the console's page flags
+    *old_protect = query_exact ? ToXdkProtectFlags(tmp_old_protect) : tmp_old_protect;
   }
 
   return X_STATUS_SUCCESS;
@@ -369,7 +387,10 @@ u32 NtQueryVirtualMemory_entry(u32 base_address,
     return X_STATUS_INVALID_PARAMETER;
   }
 
-  memory_basic_information_ptr->base_address = alloc_info.base_address;
+  // Port 580 (memory_query_exact): the page holding the queried address.
+  static const bool query_exact = REXCVAR_GET(memory_query_exact);
+  memory_basic_information_ptr->base_address =
+      query_exact ? rex::kernel_exact::PageBase(alloc_info.base_address, heap->page_size()) : alloc_info.base_address;
   memory_basic_information_ptr->allocation_base = alloc_info.allocation_base;
   memory_basic_information_ptr->allocation_protect =
       ToXdkProtectFlags(alloc_info.allocation_protect);
@@ -388,7 +409,9 @@ u32 NtQueryVirtualMemory_entry(u32 base_address,
     x_state = X_MEM_FREE;
   }
   memory_basic_information_ptr->state = x_state;
-  memory_basic_information_ptr->protect = ToXdkProtectFlags(alloc_info.protect);
+  // Port 580: only committed pages have a protection.
+  memory_basic_information_ptr->protect =
+      (!query_exact || x_state == X_MEM_COMMIT) ? ToXdkProtectFlags(alloc_info.protect) : 0;
   memory_basic_information_ptr->type = X_MEM_PRIVATE;
 
   return X_STATUS_SUCCESS;
@@ -601,8 +624,15 @@ u32 MmQueryAddressProtect_entry(u32 base_address) {
       if (base_address - it->base < it->size) return it->protect_bits;
   }
   auto heap = REX_KERNEL_MEMORY()->LookupHeap(base_address);
+  // Port 580 (memory_query_exact): no heap (the base dereferenced it) or a page not committed: 0.
+  static const bool query_exact = REXCVAR_GET(memory_query_exact);
+  if (query_exact) {
+    memory::HeapAllocationInfo info;
+    if (!heap || !heap->QueryRegionInfo(base_address, &info) || !(info.state & memory::kMemoryAllocationCommit))
+      return 0;
+  }
   uint32_t access;
-  if (!heap->QueryProtect(base_address, &access)) {
+  if (!heap || !heap->QueryProtect(base_address, &access)) {
     access = 0;
   }
   access = !access ? 0 : ToXdkProtectFlags(access);
@@ -637,7 +667,18 @@ void MmSetAddressProtect_entry(mapped_void base_address, u32 region_size, u32 pr
                                           [&](const AskedProtect& a) { return a.base == base && a.size == region_size; }),
                            g_asked_readonly.end());
     if (!(protect & memory::kMemoryProtectWrite) && (protect & memory::kMemoryProtectRead)) {
-      g_asked_readonly.push_back({base, uint32_t(region_size), uint32_t(protect_bits)});
+      // Port 604 (hardened): at most 4096 ranges kept (MmQueryAddressProtect's answers); past that a range is still
+      // made writable but answers as the heap holds it (read-write), logged once.
+      if (g_asked_readonly.size() < 4096) {
+        g_asked_readonly.push_back({base, uint32_t(region_size), uint32_t(protect_bits)});
+      } else {
+        static bool logged = false;
+        if (!logged) {
+          logged = true;
+          REXKRNL_WARN("[readonly] guest_readonly_as_readwrite: over 4096 read-only ranges; MmQueryAddressProtect "
+                       "answers read-write for the rest");
+        }
+      }
       protect |= memory::kMemoryProtectWrite;
     }
   }

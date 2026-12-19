@@ -18,6 +18,8 @@ bool SsasrPresentComputeOn();
 #include <system_error>
 #include <vector>
 #include <algorithm>  // blur-nx (2026-11-17, audit #4): std::max
+#include <functional>  // pgr3-nx (2026-12-02, #119): the ring cleaner's work
+#include <set>
 #include <atomic>
 #include <chrono>  // banjo-nx (2026-10-20): banjo_deko3d_latency_trim
 #include <string>
@@ -69,6 +71,8 @@ bool SsasrPresentComputeOn();
 #include "host_shaders/target_readback_cs.spirv.h"
 #include "host_shaders/texture_mip_ps.spirv.h"
 #include "host_shaders/resolve_copy_ps.spirv.h"
+#include "host_shaders/resolve_ms2_ps.spirv.h"  // port 752
+#include "host_shaders/resolve_ms4_ps.spirv.h"
 #include "host_shaders/stencil_from_colour_ps.spirv.h"  // port 550
 #include "host_shaders/view_fp10_encode_ps.spirv.h"  // halo3-nx
 #include "host_shaders/view_fp10_encode_1x_ps.spirv.h"  // asura-nx
@@ -100,6 +104,8 @@ bool SsasrPresentComputeOn();
 #include "host_shaders/target_readback_cs.deko3d.h"
 #include "host_shaders/texture_mip_ps.deko3d.h"
 #include "host_shaders/resolve_copy_ps.deko3d.h"
+#include "host_shaders/resolve_ms2_ps.deko3d.h"  // port 752
+#include "host_shaders/resolve_ms4_ps.deko3d.h"
 #include "host_shaders/stencil_from_colour_ps.deko3d.h"  // port 550
 #include "host_shaders/view_fp10_encode_ps.deko3d.h"  // halo3-nx
 #include "host_shaders/view_fp10_encode_1x_ps.deko3d.h"  // asura-nx
@@ -132,6 +138,8 @@ bool SsasrPresentComputeOn();
 #include "host_shaders/target_readback_cs.dxil.h"
 #include "host_shaders/texture_mip_ps.dxil.h"
 #include "host_shaders/resolve_copy_ps.dxil.h"
+#include "host_shaders/resolve_ms2_ps.dxil.h"  // port 752
+#include "host_shaders/resolve_ms4_ps.dxil.h"
 #include "host_shaders/stencil_from_colour_ps.dxil.h"  // port 550
 #include "host_shaders/view_fp10_encode_ps.dxil.h"  // halo3-nx
 #include "host_shaders/view_fp10_encode_1x_ps.dxil.h"  // asura-nx
@@ -334,6 +342,8 @@ bool BuildNullTexture(VideoState &s) {
     plume::Deko3DViewQuerySize(s.null_texture.get(), s.null_texture_view.get(), null_dims.data());
 #endif
     s.texture_slot_dims.assign(kTextureDescriptorCount, null_dims);
+    const bool null_ok = null_dims[0] && null_dims[1] && null_dims[0] <= 16384 && null_dims[1] <= 16384;
+    s.texture_slot_dims_ok.assign(kTextureDescriptorCount, uint8_t(null_ok));  // pgr4-nx (A/B 503)
     NoteTextureSlotDims(s, kNullTexture3DSlot, s.null_texture_3d.get(), s.null_texture_3d_view.get());
     NoteTextureSlotDims(s, kNullTextureCubeSlot, s.null_texture_cube.get(), s.null_texture_cube_view.get());
   }
@@ -597,6 +607,11 @@ bool BuildPresentPipeline(VideoState &s) {
 bool BuildDepthResolvePipelines(VideoState &s) {
   // banjo-nx (2026-10-18): the colour resolves drawn on deko3d (DrawResolveCopy); optional.
   s.resolve_copy_ps = CreateHostShader(s.device.get(), RENUT_HOST_SHADER(resolve_copy_ps), "resolve_copy_ps");
+  // Port 752 (renut_ms_resolve_draw, off): the multisampled colour resolves drawn; only with the key.
+  if (REXCVAR_QUERY(bool, renut_ms_resolve_draw)) {
+    s.resolve_ms_ps[0] = CreateHostShader(s.device.get(), RENUT_HOST_SHADER(resolve_ms2_ps), "resolve_ms2_ps");
+    s.resolve_ms_ps[1] = CreateHostShader(s.device.get(), RENUT_HOST_SHADER(resolve_ms4_ps), "resolve_ms4_ps");
+  }
   // Port 550 (fnxf_xiii-2): a depth target's stencil from the colour over its EDRAM (renut_edram_stencil); optional.
   s.stencil_from_colour_ps =
       CreateHostShader(s.device.get(), RENUT_HOST_SHADER(stencil_from_colour_ps), "stencil_from_colour_ps");
@@ -1016,42 +1031,90 @@ uint32_t PieceDraws(const VideoState &s) {
   return std::max(kPieceMinDraws, s.last_frame_draws / kPiecesAFrame);
 }
 
+// pgr4-nx (2026-12-08): see RingCleaner::Clean.
+// Off by default: console e49 +0.7 % a draw and -0.4 fps (73 cycles), no gain.
+REXCVAR_DEFINE_BOOL(renut_upload_clean_evict, false, "Renut",
+                    "Renut's renderer, the Switch: the upload ring's published ranges cleaned and dropped from the CPU "
+                    "caches (dc civac) instead of cleaned and kept (dc cvac), leaving the shared L2 to the render "
+                    "thread. The same bytes for the GPU. In-run A/B 521")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+bool UploadCleanEvictOn() {
+  static const bool on = REXCVAR_GET(renut_upload_clean_evict);
+  return on && banjo::renut_gpu::g_ab_off_plain != 521;
+}
 class RingCleaner {
 public:
   // The ranges, cleaned in order; the ticket that Wait takes for them.
   uint64_t Enqueue(std::vector<UploadRing::Range> &&ranges) {
-    if (ranges.empty())
-      return 0;
+    if (ranges.empty()) {
+      // renut-ultimate (audit, 2026-12-15): work handed over and not done yet is waited for even with no range after it.
+      std::lock_guard lock(mutex_);
+      return work_done_ < work_issued_ ? last_work_ticket_ : 0;
+    }
     std::lock_guard lock(mutex_);
     Start();
     for (const UploadRing::Range &r : ranges)
-      queue_.push_back({r, ++last_ticket_});
+      queue_.push_back({r, ++last_ticket_, {}, 0, work_issued_});
     const uint64_t ticket = last_ticket_;
     cv_.notify_one();
     return ticket;
   }
 
+  // pgr3-nx (2026-12-02, the per-draw batch's #119, pgr3_fills_off_thread): work queued with the ranges (the kick's
+  // vertex conversions, which write upload memory): run by the cleaner thread, or by a Wait that takes it, in queue
+  // order; a range queued after it is cleaned only once every work queued before the range is done (whoever runs
+  // either). Returns the work's number (from 1, the render thread's NoteDeferredReads), whose completion is reported to
+  // the render thread in order (DeferredReadsDone).
+  uint64_t EnqueueWork(std::function<void()> &&work) {
+    std::lock_guard lock(mutex_);
+    Start();
+    const uint64_t seq = ++work_issued_;
+    queue_.push_back({UploadRing::Range{}, ++last_ticket_, std::move(work), seq, work_issued_ - 1});
+    last_work_ticket_ = last_ticket_;
+    cv_.notify_one();
+    return seq;
+  }
+
+  // renut-ultimate (audit, 2026-12-15): every work handed over so far is done (video.h, WaitBackgroundReads).
+  void WaitWork() {
+    uint64_t ticket;
+    {
+      std::lock_guard lock(mutex_);
+      if (work_done_ >= work_issued_)
+        return;
+      ticket = last_work_ticket_;
+    }
+    Wait(ticket);
+  }
+
   // Every range up to 'ticket' (all of them for UINT64_MAX) is clean: those not started are cleaned here, and one the
   // thread is cleaning is waited for. (Tickets are in order: a range up to 'ticket' is queued, being cleaned, or done.)
+  // pgr3-nx (#119): work up to 'ticket' is done too (taken here, or waited for).
+  // renut-ultimate (audit, 2026-12-15): two threads may wait at once (the render thread and the command stage): a job one
+  // of them took is in neither the queue nor working_, and the other went on before it was done (a range not clean yet,
+  // or now vertices not converted yet, at its submit). taken_ holds those jobs' tickets, and they are waited for too.
   void Wait(uint64_t ticket) {
     std::unique_lock lock(mutex_);
     if (ticket == UINT64_MAX)
       ticket = last_ticket_;
     for (;;) {
       while (!queue_.empty() && queue_.front().ticket <= ticket) {
-        const Job job = queue_.front();
+        Job job = std::move(queue_.front());
         queue_.pop_front();
-        lock.unlock();
-        Clean(job.range);
-        banjo::renut_gpu::CountKickSubmit(2);
-        lock.lock();
+        taken_.push_back(job.ticket);
+        RunJobLocked(job, lock, 2);
+        taken_.erase(std::find(taken_.begin(), taken_.end(), job.ticket));
+        if (waiters_)
+          done_cv_.notify_all();
       }
-      if (working_ == 0 || working_ > ticket)
+      if (!BusyLocked(ticket))
         return;
       // sasrt-nx (2026-11-11, port 80, sasrt_ring_cleaner_take_over): the range in progress cleaned here too; every range
       // up to 'ticket' is then clean (the queue's were taken above; a later job of the thread has a later ticket).
+      // pgr3-nx (#119): not work, and not a range still waiting for work queued before it.
       static const bool take_over = REXCVAR_GET(sasrt_ring_cleaner_take_over);
-      if (take_over) {
+      if (take_over && working_ != 0 && working_ <= ticket && !working_is_work_ && working_after_work_ <= work_done_ &&
+          !TakenLocked(ticket)) {
         const UploadRing::Range r = working_range_;
         lock.unlock();
         Clean(r);
@@ -1059,7 +1122,9 @@ public:
         return;
       }
       render_thread::WaitScope wait;
-      done_cv_.wait(lock, [&] { return working_ == 0 || working_ > ticket; });
+      ++waiters_;
+      done_cv_.wait(lock, [&] { return !BusyLocked(ticket); });
+      --waiters_;
     }
   }
 
@@ -1067,9 +1132,64 @@ private:
   struct Job {
     UploadRing::Range range;
     uint64_t ticket;
+    std::function<void()> work;  // pgr3-nx (#119): work instead of a range
+    uint64_t work_seq;           // its number (work only)
+    uint64_t after_work;         // the work queued before this job: done before it runs
   };
 
+  // Whether a waiting thread runs a job up to 'ticket' it took (taken_), and whether anyone runs one.
+  bool TakenLocked(uint64_t ticket) const {
+    return std::any_of(taken_.begin(), taken_.end(), [ticket](uint64_t t) { return t <= ticket; });
+  }
+  bool BusyLocked(uint64_t ticket) const { return (working_ != 0 && working_ <= ticket) || TakenLocked(ticket); }
+
+  // pgr3-nx (#119): a job taken from the queue, run with mutex_ held at entry and exit ('counter': CountKickSubmit's).
+  void RunJobLocked(Job &job, std::unique_lock<std::mutex> &lock, int counter) {
+    if (job.after_work > work_done_) {
+      render_thread::WaitScope wait;  // (counted only on the render thread)
+      ++waiters_;
+      done_cv_.wait(lock, [&] { return work_done_ >= job.after_work; });
+      --waiters_;
+    }
+    if (job.work) {
+      lock.unlock();
+      job.work();
+      lock.lock();
+      work_finished_.insert(job.work_seq);
+      while (!work_finished_.empty() && *work_finished_.begin() == work_done_ + 1) {
+        work_finished_.erase(work_finished_.begin());
+        ++work_done_;
+      }
+      const uint64_t done = work_done_;
+      done_cv_.notify_all();
+      lock.unlock();
+      render_thread::DeferredReadsDone(done);
+      lock.lock();
+      return;
+    }
+    lock.unlock();
+    Clean(job.range);
+    banjo::renut_gpu::CountKickSubmit(counter);
+    lock.lock();
+  }
+
   static void Clean(const UploadRing::Range &r) {
+#if defined(__aarch64__)
+    // pgr4-nx (2026-12-08, the 16.5 ms goal; renut_upload_clean_evict, A/B 521): the published upload lines cleaned and
+    // dropped from the caches (dc civac) rather than cleaned and kept (dc cvac, CPU proposal 14, so that the ring's
+    // next pass would find them): ~3.3 MB of uploads a frame in PGR4's race, more than the cores' shared 2 MB L2, so a
+    // kept line is gone before the next pass writes it, and meanwhile holds L2 room the render thread's lines need
+    // (A/B 518 found the render thread slowed by what shares the L2). The GPU reads the same bytes from memory.
+    if (UploadCleanEvictOn()) {
+      if (auto *cpu = static_cast<uint8_t *>(r.buffer->map(0, nullptr))) {
+        const uintptr_t end = uintptr_t(cpu + r.end);
+        for (uintptr_t p = uintptr_t(cpu + r.begin) & ~uintptr_t(63); p < end; p += 64)
+          asm volatile("dc civac, %0" ::"r"(p) : "memory");
+        asm volatile("dsb ish" ::: "memory");
+        return;
+      }
+    }
+#endif
     const plume::RenderRange range(r.begin, r.end);
     r.buffer->unmap(0, &range);  // plume: cleans the range of a persistently mapped buffer
   }
@@ -1103,14 +1223,13 @@ private:
     for (;;) {
       cv_.wait(lock, [this] { return !queue_.empty(); });
       follow();
-      const Job job = queue_.front();
+      Job job = std::move(queue_.front());
       queue_.pop_front();
       working_ = job.ticket;
       working_range_ = job.range;  // port 80: a waiting submit may clean it too (sasrt_ring_cleaner_take_over)
-      lock.unlock();
-      Clean(job.range);
-      banjo::renut_gpu::CountKickSubmit(1);
-      lock.lock();
+      working_is_work_ = bool(job.work);  // pgr3-nx (#119)
+      working_after_work_ = job.after_work;
+      RunJobLocked(job, lock, 1);
       working_ = 0;
       done_cv_.notify_all();
     }
@@ -1129,6 +1248,13 @@ private:
   uint64_t last_ticket_ = 0, working_ = 0;  // working_: the ticket of the range being cleaned, 0 for none
   UploadRing::Range working_range_{};        // port 80: the range being cleaned (valid while working_ != 0)
   bool started_ = false;
+  // pgr3-nx (#119): work numbered from 1; done: every number up to work_done_ (work_finished_: done out of order).
+  std::set<uint64_t> work_finished_;
+  uint64_t work_issued_ = 0, work_done_ = 0, working_after_work_ = 0;
+  uint64_t last_work_ticket_ = 0;  // the ticket of the work handed over last
+  bool working_is_work_ = false;
+  std::vector<uint64_t> taken_;  // the tickets of the jobs waiting threads run now (Wait)
+  uint32_t waiters_ = 0;         // the threads in done_cv_
 };
 
 bool UseRingCleaner() {
@@ -1157,16 +1283,60 @@ struct StageSubmitArgs {
   plume::RenderCommandSemaphore *wait, *signal;
   plume::RenderCommandFence *fence;
   uint64_t ticket;  // the ring cleaner's, for the frame's ranges
+  uint64_t copy_ticket;  // pgr4-nx (A/B 526): the kick copier's, for the frame's last fetch copies
 };
 void StageSubmitCall(const void *a) {
   StageSubmitArgs args;
   std::memcpy(&args, a, sizeof(args));
   RingCleaner::Instance().Wait(args.ticket);
+  render_thread::KickCopiesWait(args.copy_ticket);  // pgr4-nx (A/B 526): made and cleaned before the GPU reads them
   const_cast<plume::RenderCommandList *>(args.lists[args.count - 1])->end();
   plume::RenderCommandSemaphore *waits[] = {args.wait};
   plume::RenderCommandSemaphore *signals[] = {args.signal};
   args.queue->executeCommandLists(args.lists, args.count, args.wait ? waits : nullptr, args.wait ? 1 : 0,
                                   args.signal ? signals : nullptr, args.signal ? 1 : 0, args.fence);
+}
+
+// pgr4-nx (2026-12-05, the user's 24 h render-thread task; banjo_deko3d_stage_kick_submit, A/B 253): an eager kick's list
+// (banjo_deko3d_eager_kicks: every list at its own kick) ended and submitted by the command stage, as the frame's last
+// list is (StageSubmitCall): the render thread drained the stage at each kick to end the list itself, waiting for the
+// worker to play what it had recorded (the 10 s report: ~630 ms of waits in ~840 drains, about 1.9 ms a frame of the
+// render thread, in WaitScope so not in its busy time, but on the frame's path). The call is recorded after the list's
+// last command and handed over with them (a chunk takes the list open when it is handed over: Publish), so the
+// worker ends the list once it has played all of it, after the ring cleaner has its ranges, and submits it; the render
+// thread goes on into the next list at once. No fence: with no latency trim (StageSubmitOn's condition) nothing reads
+// the kick fences. A submit the render thread makes itself drains the stage first (SubmitAndWaitLocked, the present),
+// so the queue is never used from both at once; WaitSlotLocked's wait for the frame's staged submit covers the kick
+// submits recorded before it.
+REXCVAR_DEFINE_BOOL(banjo_deko3d_stage_kick_submit, true, "Renut",
+                    "Renut's renderer (deko3d, with the command stage's submit on): an eager kick's command list is "
+                    "ended and submitted by the command stage after its last command, as the frame's last list is, "
+                    "instead of the render thread waiting for the stage to drain at each kick")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// pgr4-nx (2026-12-05): the StageCall of the last kick handed to the stage (0: none since the last wait). The render
+// thread's own queue operations wait for it first (WaitStagedKicksLocked): a deko3d queue is one thread's at a time.
+// Without it the swap chain's acquire at the present ran on the render thread while the worker submitted the
+// frame's kick lists: a GPU fault in the menus once, and once nvservices itself went down (the console off the
+// network), both within the first hour of 472.
+uint64_t g_last_kick_call = 0;
+bool StageKickSubmitOn(VideoState &s) {
+  static const bool on = REXCVAR_GET(banjo_deko3d_stage_kick_submit);
+  return on && banjo::renut_gpu::g_ab_off_plain != 253 && StageSubmitOn(s);
+}
+struct StageKickArgs {
+  plume::RenderCommandQueue *queue;
+  plume::RenderCommandList *list;
+  uint64_t ticket;  // the ring cleaner's, for the ranges written up to the kick
+  uint64_t copy_ticket;  // pgr4-nx (A/B 526): the kick copier's, for the kick's fetch copies
+};
+void StageKickCall(const void *a) {
+  StageKickArgs args;
+  std::memcpy(&args, a, sizeof(args));
+  RingCleaner::Instance().Wait(args.ticket);
+  render_thread::KickCopiesWait(args.copy_ticket);  // pgr4-nx (A/B 526): made and cleaned before the GPU reads them
+  args.list->end();
+  const plume::RenderCommandList *lists[] = {args.list};
+  args.queue->executeCommandLists(lists, 1, nullptr, 0, nullptr, 0, nullptr);
 }
 
 // deadpool-nx (2026-11-17, its checkpoint 8c90b5ca): PublishAll.
@@ -1179,6 +1349,7 @@ REXCVAR_DEFINE_BOOL(deadpool_publish_all_direct, true, "Banjo/Enhancements",
 // Every range written so far is clean (handed to the cleaner and waited for, the rest by Publish).
 void PublishAll(VideoState &s, uint32_t slot) {
   static const bool direct = REXCVAR_GET(deadpool_publish_all_direct);
+  render_thread::KickCopiesWait(UINT64_MAX);  // pgr4-nx (A/B 526): every fetch copy made before the submit
   if (UseRingCleaner() && direct) {
     RingCleaner::Instance().Wait(UINT64_MAX);  // deadpool-nx: the handed-off ones; Publish cleans the rest here
   } else if (UseRingCleaner()) {
@@ -1198,6 +1369,15 @@ plume::RenderCommandList *SlotList(VideoState &s, uint32_t slot) {
 
 // banjo-nx (2026-11-21, item 5): video_internal.h.
 bool SubmitWasStaged(uint32_t slot) { return g_stage_submit[slot] != 0; }
+// LSFG GPU round (2026-12-17): StageSubmitOn for present.cpp.
+bool StageSubmitPlanned(VideoState &s) { return StageSubmitOn(s); }
+// pgr4-nx (2026-12-05): video_internal.h.
+void WaitStagedKicksLocked() {
+  if (g_last_kick_call) {
+    banjo::renut_gpu::record::WaitStageCall(g_last_kick_call);
+    g_last_kick_call = 0;
+  }
+}
 
 namespace {
 
@@ -1455,6 +1635,7 @@ void SubmitAndAdvance(VideoState &s, plume::RenderCommandSemaphore *wait,
     args.signal = signal;
     args.fence = s.fences[cur].get();
     args.ticket = RingCleaner::Instance().Enqueue(std::move(ranges));
+    args.copy_ticket = render_thread::KickCopiesLastTicket();  // pgr4-nx (A/B 526)
     s.pending_list = nullptr;
     g_stage_submit[cur] = banjo::renut_gpu::record::StageCall(&StageSubmitCall, &args, sizeof(args));
     banjo::renut_gpu::record::Hand();
@@ -1667,7 +1848,24 @@ uint32_t Video::GuestDevice() {
   return State().guest_device.load(std::memory_order_acquire);
 }
 
+// Port 718 (FNV-NX v1.1, its 6b932cf, present.cpp): on deko3d the output's size is the renderer's own (the display
+// mode's, Deko3DSetSwapChainSize; the swap chain's needsResize rebuilds it when that changes). A window notification
+// (the operation mode's, an applet's) can come with the size unchanged: the swap chain was rebuilt for nothing, its
+// images freed and made again (and once more when the size did change). A failed present still asks for its rebuild
+// (present.cpp). false: every window notification rebuilds the swap chain, as before.
+REXCVAR_DEFINE_BOOL(renut_deko3d_window_resize_skip, true, "Renut",
+                    "deko3d: a window size notification does not rebuild the swap chain (its size is the renderer's "
+                    "own and a change of it rebuilds it). false: every notification rebuilds it, as before")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
 void Video::RequestResize() {
+  static const bool skip = REXCVAR_GET(renut_deko3d_window_resize_skip);
+  if (skip && IsDeko3D()) {
+    static std::atomic<uint32_t> logs{0};
+    if (logs.fetch_add(1, std::memory_order_relaxed) < 4)
+      RGPU_INFO("[renut] window size notification: no swap chain rebuild on deko3d (port 718)");
+    return;
+  }
   State().resize_requested.store(true, std::memory_order_release);
 }
 
@@ -1712,6 +1910,18 @@ std::string Video::LatencyTrimReport() {
   return detail::LatencyTrimReport();  // atomics: no lock (the game thread's report)
 }
 
+// pgr3-nx (2026-12-02, the per-draw batch's #119): video.h.
+uint64_t QueueBackgroundReads(std::function<void()> &&work) {
+  if (!detail::UseRingCleaner())
+    return 0;
+  return detail::RingCleaner::Instance().EnqueueWork(std::move(work));
+}
+// renut-ultimate (audit, 2026-12-15): video.h.
+void WaitBackgroundReads() {
+  if (detail::UseRingCleaner())
+    detail::RingCleaner::Instance().WaitWork();
+}
+
 void Video::KickLocked() {
   auto &s = State();
   if (!s.list_open || !IsDeko3D())
@@ -1735,6 +1945,7 @@ void Video::KickLocked() {
       detail::RingCleaner::Instance().Wait(s.pending_ticket);
     else
       s.uploads[cur].Publish();
+    render_thread::KickCopiesWait(UINT64_MAX);  // pgr4-nx (A/B 526): its fetch copies made and cleaned
     const plume::RenderCommandList *lists[] = {s.pending_list};
     // banjo-nx (2026-10-20, banjo_deko3d_latency_trim): a fence for each kick submission, how far the GPU has got.
     plume::RenderCommandFence *fence = nullptr;
@@ -1776,6 +1987,26 @@ void Video::KickLocked() {
       return;
   }
   detail::EndListTiming(s, false);
+#if defined(PLUME_DEKO3D)
+  // pgr4-nx (2026-12-05, A/B 253): the eager kick's end and submit to the command stage (detail::StageKickCall).
+  if (eager && !s.pending_list && detail::StageKickSubmitOn(s)) {
+    plume::RenderCommandList *current = detail::SlotList(s, cur);
+    detail::StageKickArgs args{s.queue.get(), current, ticket, render_thread::KickCopiesLastTicket()};
+    detail::g_last_kick_call = banjo::renut_gpu::record::StageCall(&detail::StageKickCall, &args, sizeof(args));
+    banjo::renut_gpu::record::Hand();  // (its chunk goes out for 'current': the next commands are the next list's)
+    ++s.kick_lists_used[cur];
+    s.slot_list[cur] = next.get();
+    s.command_list = banjo::renut_gpu::record::Wrap(next.get());
+    s.command_list->begin();
+    s.list_draws = 0;
+    ++s.list_generation;
+    detail::BeginListTiming(s);
+    banjo::renut_gpu::NoteWorkloadSubmit();  // deadpool-nx (deadpool_switch_profiler_counters)
+    detail::FirstGpuWorkLocked(cur);
+    banjo::renut_gpu::CountKickSubmit(0);
+    return;
+  }
+#endif
   banjo::renut_gpu::record::Drain();
   plume::RenderCommandList *current = detail::SlotList(s, cur);
   current->end();
@@ -1799,6 +2030,7 @@ void Video::KickLocked() {
       detail::RingCleaner::Instance().Wait(s.pending_ticket);
     else
       s.uploads[cur].Publish();
+    render_thread::KickCopiesWait(UINT64_MAX);  // pgr4-nx (A/B 526): its fetch copies made and cleaned
     detail::LatencyTrim &t = detail::g_trim;
     plume::RenderCommandFence *fence = nullptr;
     if (t.kick_submits[cur] < VideoState::kKickLists) {
@@ -1821,14 +2053,7 @@ void Video::KickLocked() {
 #endif
 }
 
-plume::RenderCommandList *Video::CommandListLocked() {
-  return State().command_list;
-}
-
-UploadRing &Video::UploadsLocked() {
-  auto &s = State();
-  return s.uploads[s.frame];
-}
+// (Video::CommandListLocked, Video::UploadsLocked: inline in video.h since 2026-12-09)
 
 // ssasr-nx (2026-12-01, the Sunshine Tour shader work): a slot's query size noted as its descriptor is written.
 namespace {
@@ -1844,7 +2069,9 @@ void NoteTextureSlotDims(VideoState &s, uint32_t slot, plume::RenderTexture *tex
 #endif
   if (s.texture_slot_dims[slot] != dims) {
     s.texture_slot_dims[slot] = dims;
-    ++s.texture_slot_dims_epoch;
+    if (slot < s.texture_slot_dims_ok.size())  // pgr4-nx (A/B 503)
+      s.texture_slot_dims_ok[slot] = uint8_t(dims[0] && dims[1] && dims[0] <= 16384 && dims[1] <= 16384);
+    ++g_texture_slot_dims_epoch;  // pgr4-nx (2026-12-09): the global (video.h), inline for the draws
   }
 }
 }  // namespace
@@ -1855,7 +2082,12 @@ const uint32_t *Video::TextureSlotDimsLocked(uint32_t slot) {
   return slot < s.texture_slot_dims.size() ? s.texture_slot_dims[slot].data() : kNone;
 }
 
-uint64_t Video::TextureSlotDimsEpochLocked() { return State().texture_slot_dims_epoch; }
+uint64_t g_texture_slot_dims_epoch = 0;  // pgr4-nx (2026-12-09): see video.h
+const uint8_t *Video::TextureSlotDimsOkLocked(uint32_t &count) {  // pgr4-nx (A/B 503)
+  auto &s = State();
+  count = uint32_t(s.texture_slot_dims_ok.size());
+  return s.texture_slot_dims_ok.data();
+}
 
 uint32_t Video::AllocateTextureSlotLocked() {
   auto &s = State();
@@ -1989,6 +2221,19 @@ void Video::RetireLocked(std::unique_ptr<plume::RenderFramebuffer> framebuffer) 
     auto &s = State();
     s.retired_framebuffers[s.frame].push_back(std::move(framebuffer));
   }
+}
+
+// pgr3-nx (2026-12-14), with a switch here: video.h.
+REXCVAR_DEFINE_BOOL(renut_retire_replaced_framebuffers, true, "Renut",
+                    "Renut's renderer: a framebuffer of the interface scaling, FXAA and SMAA passes that is made again goes "
+                    "once the GPU is done with the frame, not at once: at once the render thread waits for the command "
+                    "stage to play all it holds (PGR3: 232 waits a 10 s, 12 with this). The same picture. false: at once")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+void Video::DropFramebufferLocked(std::unique_ptr<plume::RenderFramebuffer> &framebuffer) {
+  static const bool retire = REXCVAR_GET(renut_retire_replaced_framebuffers);
+  if (retire)
+    RetireLocked(std::move(framebuffer));
+  framebuffer.reset();
 }
 
 void Video::RetireLocked(std::unique_ptr<plume::RenderDescriptorSet> set) {

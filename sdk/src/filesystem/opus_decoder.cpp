@@ -8,33 +8,15 @@
 #include <rex/logging.h>
 #include <rex/platform.h>
 
-#if REX_PLATFORM_SWITCH && !REX_NO_OPUS
+#if defined(REX_OPUS_LINKED)  // port 597: the Switch with switch-libopus (REX_SWITCH_OPUS, the default)
 #include <opus.h>
-#elif !REX_PLATFORM_SWITCH
+#else
 #include <rex/platform/dynlib.h>
 #endif
 
 namespace rex::filesystem::opus {
 
-// kanelynch-nx (2026-12-05): a Switch build without devkitPro's switch-libopus (REX_NO_OPUS, set by
-// sdk/src/filesystem/CMakeLists.txt when libopus.a is missing): no decoder, as a PC without libopus.
-#if REX_PLATFORM_SWITCH && REX_NO_OPUS
-
-struct Decoder {};
-
-Decoder* Create(int) {
-  static std::once_flag once;
-  std::call_once(once, [] { REXFS_WARN("[opcm] this build has no libopus: the music in .opcm files reads as silence"); });
-  return nullptr;
-}
-
-void Destroy(Decoder*) {}
-
-void Reset(Decoder*) {}
-
-int Decode(Decoder*, const uint8_t*, int, float*, int) { return -1; }
-
-#elif REX_PLATFORM_SWITCH
+#if defined(REX_OPUS_LINKED)  // port 597
 
 struct Decoder {
   OpusDecoder* d;

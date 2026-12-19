@@ -14,6 +14,8 @@
 
 #include <atomic>
 #include <cstring>
+
+#include <rex/kernel/xam/wsa_wait_rule.h>  // port 605
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -52,6 +54,15 @@
 #endif
 
 REXCVAR_DECLARE(bool, net_offline_sockets);  // system/xsocket.cpp (port 55)
+// Port 605 (kanelynch-nx, c06723c, 2026-12-06): see NetDll_WSARecvFrom_entry and NetDll_WSAWaitForMultipleEvents_entry.
+REXCVAR_DEFINE_BOOL(net_overlapped_exact, true, "Kernel",
+                    "XNet as on the console: on an offline socket (net_offline_sockets) an overlapped WSARecvFrom is "
+                    "pending until a datagram arrives and WSAGetOverlappedResult completes it, an overlapped WSASendTo "
+                    "completes at once, getsockname answers, and WSAWaitForMultipleEvents waits for any event when "
+                    "fWaitAll is false, takes its milliseconds as milliseconds and returns the event's index or "
+                    "WSA_WAIT_TIMEOUT (Kane & Lynch's System Link host hung on each). false: as before (the receive "
+                    "fails, the two exports are stubs, the wait as it was)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DECLARE(bool, mw3_xgi_session_info);  // kernel/xam/apps/xgi_app.cpp (port 528)
 
 namespace rex {
@@ -371,25 +382,47 @@ void CompleteOverlapped(XWSAOVERLAPPED* overlapped, uint32_t bytes) {
   }
 }
 
-// Completes every pending overlapped receive whose socket has a datagram queued (setting its event).
+// Port 605 (hardened): a pending receive is taken out of the map while one thread takes its datagram, and put back when
+// none was there (unless the game issued another receive on that OVERLAPPED meanwhile): the poll below and the game's
+// own WSAGetOverlappedResult never both take a datagram for one receive.
+bool ClaimPending(uint32_t overlapped_addr, PendingRecv &out) {
+  std::lock_guard<std::mutex> lock(g_pending_mutex);
+  auto it = g_pending.find(overlapped_addr);
+  if (it == g_pending.end()) return false;
+  out = std::move(it->second);
+  g_pending.erase(it);
+  return true;
+}
+void Unclaim(uint32_t overlapped_addr, PendingRecv &&call) {
+  std::lock_guard<std::mutex> lock(g_pending_mutex);
+  g_pending.emplace(overlapped_addr, std::move(call));  // (kept if a new receive replaced it)
+}
+
+// Completes every pending overlapped receive whose socket has a datagram queued (setting its event). A receive whose
+// socket is gone is dropped (WSAGetOverlappedResult then reports it as not pending).
 void PollPendingReceives() {
-  std::vector<std::pair<uint32_t, PendingRecv>> calls;
+  std::vector<uint32_t> addrs;
   {
     std::lock_guard<std::mutex> lock(g_pending_mutex);
     if (g_pending.empty()) return;
-    calls.assign(g_pending.begin(), g_pending.end());
+    for (const auto &entry : g_pending) addrs.push_back(entry.first);
   }
-  for (auto& [overlapped_addr, call] : calls) {
+  for (const uint32_t overlapped_addr : addrs) {
+    PendingRecv call;
+    if (!ClaimPending(overlapped_addr, call)) continue;
     auto socket = REX_KERNEL_OBJECTS()->LookupObject<XSocket>(call.socket);
     if (!socket) continue;
     const int got = TakeDatagram(socket.get(), call);
-    if (got < 0) continue;
-    {
-      std::lock_guard<std::mutex> lock(g_pending_mutex);
-      g_pending.erase(overlapped_addr);
+    if (got < 0) {
+      Unclaim(overlapped_addr, std::move(call));
+      continue;
     }
     CompleteOverlapped(REX_KERNEL_MEMORY()->TranslateVirtual<XWSAOVERLAPPED*>(overlapped_addr), uint32_t(got));
   }
+}
+bool OverlappedExactOn() {
+  static const bool on = REXCVAR_GET(net_overlapped_exact);
+  return on;
 }
 }  // namespace
 
@@ -402,7 +435,7 @@ u32 NetDll_WSARecvFrom_entry(u32 caller, u32 socket_handle, ppc_ptr_t<XWSABUF> b
     XThread::SetLastError(kWsaENotSock);
     return -1;
   }
-  if (!socket->offline()) {
+  if (!socket->offline() || !OverlappedExactOn()) {  // port 605: false, as before on every socket
     // we're not going to be receiving packets any time soon
     // return error so we don't wait on that - Cancerous
     return -1;
@@ -437,34 +470,21 @@ u32 NetDll_WSARecvFrom_entry(u32 caller, u32 socket_handle, ppc_ptr_t<XWSABUF> b
 
 u32 NetDll_WSAGetOverlappedResult_entry(u32 caller, u32 socket_handle, ppc_ptr_t<XWSAOVERLAPPED> overlapped_ptr,
                                         mapped_u32 bytes_ptr, u32 wait, mapped_u32 flags_ptr) {
+  if (!OverlappedExactOn())
+    return 0;  // port 605: false, the stub's answer
   if (!overlapped_ptr) {
     XThread::SetLastError(10014);  // WSAEFAULT
     return 0;
   }
   PendingRecv call;
-  bool pending = false;
-  {
-    std::lock_guard<std::mutex> lock(g_pending_mutex);
-    auto it = g_pending.find(overlapped_ptr.guest_address());
-    if (it != g_pending.end()) {
-      call = it->second;
-      pending = true;
-    }
-  }
-  if (pending) {
+  if (ClaimPending(overlapped_ptr.guest_address(), call)) {
     auto socket = REX_KERNEL_OBJECTS()->LookupObject<XSocket>(call.socket);
     const int got = socket ? TakeDatagram(socket.get(), call) : -1;
     if (got < 0) {
       XThread::SetLastError(socket ? kWsaIoIncomplete : 995);  // WSA_OPERATION_ABORTED once it is closed
-      if (!socket) {
-        std::lock_guard<std::mutex> lock(g_pending_mutex);
-        g_pending.erase(overlapped_ptr.guest_address());
-      }
+      if (socket)
+        Unclaim(overlapped_ptr.guest_address(), std::move(call));
       return 0;
-    }
-    {
-      std::lock_guard<std::mutex> lock(g_pending_mutex);
-      g_pending.erase(overlapped_ptr.guest_address());
     }
     CompleteOverlapped(overlapped_ptr, uint32_t(got));
   } else if (overlapped_ptr->internal == kStatusPending) {
@@ -509,15 +529,19 @@ u32 NetDll_WSASendTo_entry(u32 caller, u32 socket_handle, ppc_ptr_t<XWSABUF> buf
   N_XSOCKADDR_IN native_to(to_ptr);
   socket->SendTo(combined_buffer_mem.data(), combined_buffer_size, flags, &native_to, to_len);
 
-  // kanelynch-nx (2026-12-06): the send is done at once, so an overlapped one completes here.
-  if (num_bytes_sent) *num_bytes_sent = combined_buffer_size;
-  if (overlapped) CompleteOverlapped(overlapped, combined_buffer_size);
+  // kanelynch-nx (2026-12-06): the send is done at once, so an overlapped one completes here (port 605's key).
+  if (OverlappedExactOn()) {
+    if (num_bytes_sent) *num_bytes_sent = combined_buffer_size;
+    if (overlapped) CompleteOverlapped(overlapped, combined_buffer_size);
+  }
 
   return 0;
 }
 
 // kanelynch-nx (2026-12-06): the address a socket is bound to (Fragile Alliance's System Link asks after bind).
 u32 NetDll_getsockname_entry(u32 caller, u32 socket_handle, ppc_ptr_t<XSOCKADDR_IN> name_ptr, mapped_u32 namelen_ptr) {
+  if (!OverlappedExactOn())
+    return 0;  // port 605: false, the stub's answer
   auto socket = REX_KERNEL_OBJECTS()->LookupObject<XSocket>(socket_handle);
   if (!socket) {
     XThread::SetLastError(kWsaENotSock);
@@ -541,41 +565,46 @@ u32 NetDll_getsockname_entry(u32 caller, u32 socket_handle, ppc_ptr_t<XSOCKADDR_
 // events: a datagram another thread sent while this one waits).
 u32 NetDll_WSAWaitForMultipleEvents_entry(u32 num_events, mapped_u32 events, u32 wait_all,
                                           u32 timeout, u32 alertable) {
+  if (!OverlappedExactOn()) {  // port 605: false, the wait as before
+    if (num_events > 64) {
+      XThread::SetLastError(87);  // ERROR_INVALID_PARAMETER
+      return ~0u;
+    }
+    uint64_t timeout_wait = (uint64_t)timeout;
+    X_STATUS result = 0;
+    do {
+      result = xboxkrnl::xeNtWaitForMultipleObjectsEx(num_events, events, wait_all, 1, alertable,
+                                                      timeout != -1 ? &timeout_wait : nullptr);
+    } while (result == X_STATUS_ALERTED);
+    if (XFAILED(result)) {
+      uint32_t error = xboxkrnl::xeRtlNtStatusToDosError(result);
+      XThread::SetLastError(error);
+      return ~0u;
+    }
+    return 0;
+  }
   if (num_events == 0 || num_events > 64) {
     XThread::SetLastError(87);  // ERROR_INVALID_PARAMETER
     return ~0u;
   }
-  const bool forever = timeout == 0xFFFFFFFFu;
+  // Port 605: rex/kernel/xam/wsa_wait_rule.h (tools/tests/wsa_wait_rule_test.cpp).
+  namespace ww = wsa_wait;
+  static_assert(ww::kStatusTimeout == X_STATUS_TIMEOUT && ww::kStatusAlerted == X_STATUS_ALERTED &&
+                ww::kStatusUserApc == X_STATUS_USER_APC);
+  const bool forever = timeout == ww::kInfinite;
   uint32_t left_ms = timeout;
   for (;;) {
     PollPendingReceives();
-    const uint32_t slice_ms = forever ? 10u : std::min<uint32_t>(left_ms, 10u);
+    const uint32_t slice_ms = ww::SliceMs(forever, left_ms);
     uint64_t nt_timeout = static_cast<uint64_t>(-static_cast<int64_t>(slice_ms) * 10000);
-    const X_STATUS result = xboxkrnl::xeNtWaitForMultipleObjectsEx(num_events, events, wait_all ? 0 : 1, 1,
+    const X_STATUS result = xboxkrnl::xeNtWaitForMultipleObjectsEx(num_events, events, ww::NtWaitType(wait_all), 1,
                                                                    alertable, &nt_timeout);
-    if (result == X_STATUS_TIMEOUT) {
-      if (!forever) {
-        left_ms -= slice_ms;
-        if (left_ms == 0) {
-          return 258;  // WSA_WAIT_TIMEOUT
-        }
-      }
+    const ww::Step step = ww::OnStatus(uint32_t(result), forever, left_ms, slice_ms);
+    if (!step.done)
       continue;
-    }
-    if (result == X_STATUS_ALERTED || result == X_STATUS_USER_APC) {
-      return 192;  // WSA_WAIT_IO_COMPLETION
-    }
-    if (XFAILED(result)) {
+    if (step.failed)
       XThread::SetLastError(xboxkrnl::xeRtlNtStatusToDosError(result));
-      return ~0u;
-    }
-    if (result < 64) {
-      return result;  // WSA_WAIT_EVENT_0 + the index (STATUS_WAIT_0 + n)
-    }
-    if (result >= 0x80 && result < 0x80 + 64) {
-      return result;  // WAIT_ABANDONED_0 + n, as Windows returns it
-    }
-    return 0;
+    return step.value;
   }
 }
 

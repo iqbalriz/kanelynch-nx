@@ -46,9 +46,15 @@ if(REXGLUE_PLATFORM_SWITCH)
     set(PLUME_DEKO3D ON CACHE BOOL "deko3d back end (Switch)" FORCE)
     # The host shaders' deko3d blobs (gpu.cmake renut_host_shader) need the PC tools tools/deko3d_build_tools.sh builds.
     set(BANJO_DEKO3D_HOST_SHADERS ON)
-    set(BANJO_DEKO3D_SPIRV_CROSS "${CMAKE_SOURCE_DIR}/../out/deko3d_tools/spirv-cross-build/spirv-cross.exe" CACHE FILEPATH
+    # Port 956 (hydro-thunder-nx 92606f50): the PC tools carry .exe only on a Windows host (a Linux host builds them without).
+    if(CMAKE_HOST_WIN32)
+        set(_banjo_host_exe ".exe")
+    else()
+        set(_banjo_host_exe "")
+    endif()
+    set(BANJO_DEKO3D_SPIRV_CROSS "${CMAKE_SOURCE_DIR}/../out/deko3d_tools/spirv-cross-build/spirv-cross${_banjo_host_exe}" CACHE FILEPATH
         "SPIRV-Cross for the deko3d host shaders (tools/deko3d_build_tools.sh)")
-    set(BANJO_DEKO3D_UAM "${CMAKE_SOURCE_DIR}/../out/deko3d_tools/uam-build/uam.exe" CACHE FILEPATH
+    set(BANJO_DEKO3D_UAM "${CMAKE_SOURCE_DIR}/../out/deko3d_tools/uam-build/uam${_banjo_host_exe}" CACHE FILEPATH
         "uam (thirdparty/uam built for the PC) for the deko3d host shaders (tools/deko3d_build_tools.sh)")
     foreach(_banjo_tool BANJO_DEKO3D_SPIRV_CROSS BANJO_DEKO3D_UAM)
         if(NOT EXISTS "${${_banjo_tool}}")
@@ -76,7 +82,9 @@ if(REXGLUE_PLATFORM_SWITCH)
                                 "tools/renut_switch_shader_cache.py (Renut's XenosRecomp runs on the host)")
         endif()
         target_sources(${TARGET} PRIVATE "${BANJO_RENUT_SHADER_CACHE_CPP}")
-        set_source_files_properties("${BANJO_RENUT_SHADER_CACHE_CPP}" PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+        # Port 981: its .incbin names the SPIR-V blob relative to app/ (tools/renut_switch_shader_cache.py).
+        set_source_files_properties("${BANJO_RENUT_SHADER_CACHE_CPP}" PROPERTIES SKIP_PRECOMPILE_HEADERS ON
+                                    COMPILE_OPTIONS "-Wa,-I${CMAKE_SOURCE_DIR}")
     endfunction()
 endif()
 
@@ -105,7 +113,9 @@ if(REXGLUE_PLATFORM_SWITCH)
     target_sources(banjo_renut_gpu PRIVATE "${CMAKE_SOURCE_DIR}/src/renut_engine/gpu/banjo_renut_deko3d.cpp")
     if(EXISTS "${BANJO_DEKO3D_GLSL_CPP}")
         target_sources(banjo_renut_gpu PRIVATE "${BANJO_DEKO3D_GLSL_CPP}")
-        set_source_files_properties("${BANJO_DEKO3D_GLSL_CPP}" PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+        # Port 981: its .incbin names deko3d_glsl.bin relative to app/ (tools/deko3d_shader_package.py).
+        set_source_files_properties("${BANJO_DEKO3D_GLSL_CPP}" PROPERTIES SKIP_PRECOMPILE_HEADERS ON
+                                    COMPILE_OPTIONS "-Wa,-I${CMAKE_SOURCE_DIR}")
     elseif(BANJO_RENUT_RELEASE_SHADERS)
         message(STATUS "banjo: no GLSL package in the NRO (BANJO_RENUT_RELEASE_SHADERS): deko3d_glsl.bin beside it")
     else()
@@ -177,6 +187,18 @@ target_link_libraries(renut PRIVATE banjo_renut_gpu)
 target_compile_definitions(renut PRIVATE BANJO_RENUT_RENDERER=1)
 # katamari-nx (2026-10-30): Renut's hooks at Beautiful Katamari's functions (tools/renut_hook_remap_katamari.py,
 # docs/katamari-notes.md) are registered in this build; OFF compiles them unregistered (banjo_renut_select.h).
+# Port 746: a diagnostic build whose keys renut_hooks_off / renut_hooks_only switch single hooks off.
+option(RENUT_HOOK_BISECT "Renut's hooks can be switched off one by one by key (a porting diagnostic)" OFF)
+if(RENUT_HOOK_BISECT)
+    target_compile_definitions(banjo_renut_gpu PRIVATE RENUT_HOOK_BISECT)
+    target_compile_definitions(renut PRIVATE RENUT_HOOK_BISECT)
+endif()
+# Port 745: the draws in a submit run (6 or 14; renut_engine/gpu/backend/render_thread.cpp).
+set(RENUT_SUBMIT_RUN_DRAWS 6 CACHE STRING "Staged draws in one submit run: 6 or 14")
+set_property(CACHE RENUT_SUBMIT_RUN_DRAWS PROPERTY STRINGS 6 14)
+if(NOT RENUT_SUBMIT_RUN_DRAWS STREQUAL "6")
+    target_compile_definitions(banjo_renut_gpu PRIVATE RENUT_SUBMIT_RUN_DRAWS=${RENUT_SUBMIT_RUN_DRAWS})
+endif()
 # kanelynch-nx (2026-12-05): the hooks now sit at Kane & Lynch's Direct3D (XDK 2.0.6132, D3D9LTCG;
 # tools/renut_hook_remap_kanelynch.py, docs/kanelynch-notes.md "Renut at Kane & Lynch's Direct3D"); the option keeps
 # the base's name (banjo_renut_select.h reads it). ON: registered. OFF: compiled, unregistered (the emulated GPU only).

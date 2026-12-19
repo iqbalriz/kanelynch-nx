@@ -10,6 +10,7 @@
 */
 
 #include <algorithm>
+#include <atomic>  // port 810
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
@@ -37,12 +38,14 @@
 #include <rex/filesystem.h>
 #include <cmath>
 
+#include <rex/audio/xma/frame_guard.h>  // port 810
 #include <rex/filesystem/xmo.h>  // culdcept-nx (2026-11-20)
 
 #include "xmo_opus.h"
 
 #if defined(__aarch64__) && !REX_ARCH_AMD64
 #include <arm_neon.h>
+#include <arm_acle.h>
 #endif
 
 extern "C" {
@@ -60,6 +63,18 @@ extern "C" {
 // Credits for most of this code goes to:
 // https://github.com/koolkdev/libertyv/blob/master/libav_wrapper/xma2dec.c
 
+REXCVAR_DEFINE_BOOL(mua_xma_stop_at_buffer_change, false, "Audio",
+                    "mua-nx (port 811): a decode pass ends when the read moves into the other input buffer; the new "
+                    "buffer is decoded from the next kick, after the game's threads have run (Marvel: Ultimate Alliance "
+                    "marks a music buffer valid long before it fills it and copies the data in as the decoder reaches "
+                    "it; decoding on in the same pass read stale packets). NOT exact for a game that fills its buffers "
+                    "first and kicks once: its second buffer waits for the next kick. false (the default): decode on in "
+                    "the same pass, as before");
+REXCVAR_DEFINE_BOOL(xma_frame_guard, true, "Audio",
+                    "mua-nx (port 810): a frame BitStream::Copy cannot copy inside its buffers (a read offset inside the "
+                    "packet header, or a frame shorter than its own header: the copy's unsigned count and source wrap) "
+                    "is skipped like 'no bits to copy', never copied: valid audio is unchanged, a corrupt stream no "
+                    "longer crashes in memcpy. false: copied as before");
 REXCVAR_DEFINE_INT32(audio_dump_xma_s, 0, "Audio",
                      "Diagnostic: seconds of each XMA context that are saved to "
                      "xma_<context>_frames/output_<hz>.wav next to the executable; 0 = none");
@@ -111,6 +126,27 @@ REXCVAR_DEFINE_BOOL(audio_xma_output_done_when_drained, false, "Audio",
                     "every sample) clears output_buffer_valid, as Xenia clears it whenever the ring is empty after a "
                     "pass: the sound is done. false = only a pass that wrote PCM and filled the ring clears it "
                     "(banjo-nx's rule)");
+// Port 613 (f3-nx v1.0.2, YottaImoto/F3NX 5c276b60, its xma_context.cpp of 2026-12-07, the title music that kept playing
+// over the intro): a decode stores its snapshot's loop count back only when the decode changed it (a pass of a counted
+// loop). The guest's own change made during the decode (XMASetLoopData, or a loop's exit: the count set to 0) was undone
+// by storing the snapshot's count back, and the loop went on (as port 57 found for output_buffer_read_offset). A decode
+// and the guest that both change it in one pass: the decode's count, as before.
+// Port 775 (2026-12-14, from edge_of_time_nx 1.0.0): context.h, UpdateContextWord and PublishDecodeProgress.
+REXCVAR_DEFINE_BOOL(xma_context_word_updates, true, "Audio",
+                    "XMA: the game's calls and the decoder change only their own fields of a sound's context, each word "
+                    "at once. false: all 64 bytes read, changed and written back, as before (a change the other side "
+                    "made in between undone: a played buffer offered again, a read offset lost)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(xma_loop_count_guest_kept, true, "Audio",
+                    "XMA: a decode stores its loop count back only when it changed it, so the game's own change made "
+                    "during the decode (a loop's exit) stays (f3-nx). false: the decode's snapshot always stored back "
+                    "(the game's change undone)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// Port 767 (2026-12-14, upstream ReXGlue SDK v0.15.0, its 7e3ecfa5 of 2026-12-07, with dwreckgg; BSD 3-Clause).
+REXCVAR_DEFINE_BOOL(xma_offset_past_end_swaps, true, "Audio",
+                    "XMA: a read offset at or past the end of the input buffer ends that buffer and goes on in the other "
+                    "one (upstream ReXGlue v0.15.0). false: the context stops with an error, as before")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 // blur-nx (2026-11-12, CPU batch 3; port 111): 24 filled in Blur's first race minute and answered 26 % of the frames; 256
 // answered 65 % (the XMA Decoder 15.2 -> 10.9 ms a frame, 23.84 -> 24.77 fps on the console, 0 differences in the sampled
 // verify). It is heap: the heap's room at the race's end was 834 MB with 24 and about 600 MB with 256 (Blur's texture
@@ -130,6 +166,26 @@ REXCVAR_DEFINE_INT32(banjo_xma_frame_cache_mb, 24, "Banjo/Audio",
                      "first cache: 256, 26 -> 65 % of the frames answered)")
     .range(1, 512);  // blur-nx (2026-11-12; port 120): up to 512, was 256 (Blur filled 256 MB in about 90 s of racing)
 
+// pgr4-nx (2026-12-10, core 3's host threads; the user: the stage, the audio workers and the XMA decoder down by a
+// third). An XMO sound's Opus is decoded once, in order from its first packet, into a store of the sound's PCM (one
+// decoder a sound, its own); a context that plays the sound from its start (its decoder put at packet 0: the first frame
+// or a loop back near the start) reads the store instead of decoding again. Opus decodes the same packets from the same
+// state to the same samples, so the frames are the ones the context's own decoder made. On PGR4's start line the XMA
+// Decoder thread was 13.5 % of core 3, most of it libopus decoding the cars' engine loops (1-3.6 s mono sounds, ten and
+// more contexts) again at every loop. A context that seeks into a sound (its decoder put past packet 0) decodes as before.
+REXCVAR_DEFINE_BOOL(renut_xmo_pcm_store, true, "Renut",
+                    "XMO sounds' Opus decoded once a sound, from its start, and kept: a context playing a sound from "
+                    "its start reads the kept samples (the same as its own decoder made). Off: every context decodes")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_INT32(renut_xmo_pcm_store_mb, 48, "Renut",
+                     "renut_xmo_pcm_store: the most the kept samples take (MB); a sound that does not fit decodes as "
+                     "before")
+    .range(1, 512)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(renut_xmo_pcm_store_verify, false, "Renut",
+                    "renut_xmo_pcm_store: the context's own decoder decodes as well, and each packet's samples are "
+                    "compared with the kept ones (a 10 s line counts the packets that differ)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 namespace {
 
@@ -345,6 +401,11 @@ void ResetDumpXma(uint32_t context) {
 
 namespace rex::audio {
 
+bool ContextWordUpdates() {  // port 775 (context.h)
+  static const bool on = REXCVAR_GET(xma_context_word_updates);
+  return on;
+}
+
 using stream::BitStream;
 
 const uint32_t XmaContext::kBitsPerPacketHeader;
@@ -371,6 +432,170 @@ constexpr uint32_t kXmoDecodeThrough = 25;   // a jump ahead of up to this many 
 constexpr int kXmoMaxPacketSamples = 5760;   // 120 ms at 48 kHz, Opus's longest packet
 std::atomic<uint32_t> g_xmo_warnings{0};
 std::atomic<uint32_t> g_xmo_started{0};  // the first sounds played from Opus are logged
+
+// pgr4-nx (2026-12-10, core 3's host threads): a context's decoded samples [begin, end) with room behind them. A frame
+// drops the samples before its first (begin moves on: the vector moved every kept sample to the front at every frame,
+// the XMA Decoder thread's memcpy, 7.8 % of it on the line) and a packet decodes straight into the room (the vector took
+// each packet through a packet buffer and copied it in). The same samples as the vector held, in the same places.
+struct PcmBuffer {
+  std::unique_ptr<float[]> data;
+  size_t cap = 0, begin = 0, end = 0;  // the samples (floats) are [begin, end)
+  size_t size() const { return end - begin; }
+  const float* read() const { return data.get() + begin; }
+  void clear() { begin = end = 0; }
+  void drop(size_t n) {
+    begin += n;
+    if (begin >= end)
+      begin = end = 0;
+  }
+  // Room for n floats at the end (the kept ones moved to the front, or a larger buffer, only when the room runs out).
+  float* room(size_t n) {
+    if (cap - end < n) {
+      const size_t have = size();
+      if (have + n <= cap && begin >= cap / 2) {
+        std::memmove(data.get(), data.get() + begin, have * sizeof(float));
+      } else {
+        const size_t grown_cap = std::max<size_t>(std::max<size_t>(cap * 2, 16384), have + n + 4096);
+        std::unique_ptr<float[]> grown(new float[grown_cap]);
+        if (have)
+          std::memcpy(grown.get(), data.get() + begin, have * sizeof(float));
+        data = std::move(grown);
+        cap = grown_cap;
+      }
+      begin = 0;
+      end = have;
+    }
+    return data.get() + end;
+  }
+  void commit(size_t n) { end += n; }
+};
+
+// pgr4-nx (2026-12-10, renut_xmo_pcm_store; see its key): a sound's Opus decoded in order from its first packet by a
+// decoder of its own, and each packet's samples kept. Under g_xmo_store_mutex (the decoder threads' contexts).
+struct XmoPcmStore {
+  rex::audio::xmo_opus::Decoder* decoder = nullptr;
+  std::vector<float> pcm;       // the packets' samples in order, interleaved
+  std::vector<uint32_t> ends;   // the chain's packet j (the sound's first + j) ends at ends[j] (floats)
+  uint32_t first = 0;           // the packet the chain's decoder was put at
+  uint32_t done = 0;            // the next packet to decode (the sound's)
+  size_t bytes = 0;             // what it was admitted with
+  uint32_t users = 0;           // the contexts reading it
+  uint64_t last = 0;            // its last read (g_xmo_store_clock)
+};
+std::mutex g_xmo_store_mutex;
+size_t g_xmo_store_bytes = 0;  // what the chains were admitted with
+std::atomic<uint64_t> g_xmo_store_packets{0}, g_xmo_store_decoded{0}, g_xmo_own_decoded{0}, g_xmo_store_checked{0},
+    g_xmo_store_differ{0}, g_xmo_store_refused{0}, g_xmo_frames{0};
+bool XmoStoreOn() {
+  static const bool on = REXCVAR_GET(renut_xmo_pcm_store);
+  return on;
+}
+bool XmoStoreVerify() {
+  static const bool on = REXCVAR_GET(renut_xmo_pcm_store_verify);
+  return on;
+}
+// pgr4-nx (2026-12-10, the store's second form, after e151's run: a first form keyed by the sound alone served only the
+// contexts put at packet 0, 30 % of the packets; most loops go back to a loop start inside the sound, where a context's
+// decoder is put kXmoPreroll packets before it). A chain is the sound decoded in order from a fresh decoder put at
+// packet 'first': a context put at that packet makes those very samples, whatever 'first' is. So a loop's chain is
+// decoded once and read at every pass. Chains no context reads make room for new ones, the least recently read first.
+struct XmoStoreKey {
+  uint32_t id, rate, first;
+  int channels;
+  bool operator<(const XmoStoreKey& o) const {
+    return id != o.id ? id < o.id : rate != o.rate ? rate < o.rate : first != o.first ? first < o.first : channels < o.channels;
+  }
+};
+std::map<XmoStoreKey, std::unique_ptr<XmoPcmStore>> g_xmo_chains;
+uint64_t g_xmo_store_clock = 0;  // under the mutex: the reads' order (a chain's last read, for the evictions)
+std::atomic<uint64_t> g_xmo_store_evicted{0}, g_xmo_store_from_zero{0}, g_xmo_store_from_later{0};
+constexpr size_t kXmoChainMostBytes = size_t(4) << 20;  // a longer chain (music) decodes as before
+// A chain for a context put at packet 'first' of the sound (its reader counted), or null: the context decodes itself.
+XmoPcmStore* XmoStoreAcquire(const rex::filesystem::XmoSound& s, int channels, uint32_t first) {
+  const XmoStoreKey key{s.id, s.opus_rate, first, channels};
+  std::lock_guard lock(g_xmo_store_mutex);
+  auto it = g_xmo_chains.find(key);
+  if (it != g_xmo_chains.end()) {
+    ++it->second->users;
+    it->second->last = ++g_xmo_store_clock;
+    return it->second.get();
+  }
+  const size_t packets = s.opus_offset.size() - 1;
+  if (first >= packets)
+    return nullptr;
+  const size_t bytes = (packets - first) * size_t(s.opus_rate / 50) * size_t(channels) * sizeof(float);
+  static const size_t limit = size_t(REXCVAR_GET(renut_xmo_pcm_store_mb)) << 20;
+  if (bytes > kXmoChainMostBytes) {
+    g_xmo_store_refused.fetch_add(1, std::memory_order_relaxed);
+    return nullptr;
+  }
+  while (g_xmo_store_bytes + bytes > limit) {  // room: the chains nobody reads, the least recently read first
+    auto oldest = g_xmo_chains.end();
+    for (auto c = g_xmo_chains.begin(); c != g_xmo_chains.end(); ++c)
+      if (c->second->users == 0 && (oldest == g_xmo_chains.end() || c->second->last < oldest->second->last))
+        oldest = c;
+    if (oldest == g_xmo_chains.end()) {
+      g_xmo_store_refused.fetch_add(1, std::memory_order_relaxed);
+      return nullptr;
+    }
+    rex::audio::xmo_opus::Destroy(oldest->second->decoder);
+    g_xmo_store_bytes -= oldest->second->bytes;
+    g_xmo_chains.erase(oldest);
+    g_xmo_store_evicted.fetch_add(1, std::memory_order_relaxed);
+  }
+  auto store = std::make_unique<XmoPcmStore>();
+  store->decoder = rex::audio::xmo_opus::Create(channels, int(s.opus_rate));
+  if (!store->decoder)
+    return nullptr;
+  rex::audio::xmo_opus::Reset(store->decoder);  // as a context's (Create, then Reset at its positioning)
+  store->first = first;
+  store->done = first;
+  store->bytes = bytes;
+  store->users = 1;
+  store->last = ++g_xmo_store_clock;
+  store->pcm.reserve(bytes / sizeof(float));
+  store->ends.reserve(packets - first);
+  g_xmo_store_bytes += bytes;
+  (first ? g_xmo_store_from_later : g_xmo_store_from_zero).fetch_add(1, std::memory_order_relaxed);
+  return g_xmo_chains.emplace(key, std::move(store)).first->second.get();
+}
+void XmoStoreRelease(XmoPcmStore* chain) {
+  if (!chain)
+    return;
+  std::lock_guard lock(g_xmo_store_mutex);
+  --chain->users;
+}
+// Packet k (from the chain's first on) into 'out' (room for kXmoMaxPacketSamples a channel): its samples a channel,
+// decoded into the chain first if not yet (in order, from where its decoder is). A packet Opus refuses is a packet of
+// silence, as the context's own decoding makes it.
+int XmoStorePacket(XmoPcmStore& st, const rex::filesystem::XmoSound& s, int channels, uint32_t k, float* out,
+                   uint32_t context_id) {
+  const uint32_t packet_samples = s.opus_rate / 50;
+  std::lock_guard lock(g_xmo_store_mutex);
+  st.last = ++g_xmo_store_clock;
+  while (st.done <= k) {
+    const uint32_t at = s.opus_offset[st.done], size = s.opus_offset[st.done + 1] - at;
+    const size_t base = st.pcm.size();
+    st.pcm.resize(base + size_t(kXmoMaxPacketSamples) * channels);
+    int n = rex::audio::xmo_opus::Decode(st.decoder, s.opus.data() + at, int(size), st.pcm.data() + base,
+                                         kXmoMaxPacketSamples);
+    if (n < 0) {
+      if (g_xmo_warnings.fetch_add(1, std::memory_order_relaxed) < 20)
+        REXAPU_WARN("[xmo] context {}: sound {:08X} packet {}: Opus error {}: silent", context_id, s.id, st.done, n);
+      n = int(packet_samples);
+      std::fill_n(st.pcm.begin() + ptrdiff_t(base), size_t(n) * channels, 0.0f);
+    }
+    st.pcm.resize(base + size_t(n) * channels);
+    st.ends.push_back(uint32_t(st.pcm.size()));
+    ++st.done;
+    g_xmo_store_decoded.fetch_add(1, std::memory_order_relaxed);
+  }
+  const uint32_t j = k - st.first;  // the chain's packet j
+  const uint32_t from = j ? st.ends[j - 1] : 0u, to = st.ends[j];
+  std::memcpy(out, st.pcm.data() + from, size_t(to - from) * sizeof(float));
+  g_xmo_store_packets.fetch_add(1, std::memory_order_relaxed);
+  return int((to - from) / uint32_t(channels));
+}
 
 // sasrt-nx (2026-11-21): a 44.1 kHz sound's Opus is 48 kHz (Opus has no 44.1 kHz): output sample n is the 48 kHz
 // stream at n x 160 / 147, through a 16-tap Blackman-windowed sinc low-passed at 22.05 kHz, one of 147 phases.
@@ -412,8 +637,12 @@ struct XmaContext::XmoState {
   bool positioned = false;   // the decoder goes on from next_packet, and pcm holds [pcm_start, pcm_start + pcm samples)
   uint32_t next_packet = 0;
   uint64_t pcm_start = 0;    // a sample of the stream (the pre-skip counted), at the Opus rate
-  std::vector<float> pcm;    // interleaved, the sound's channels
-  std::vector<float> packet_pcm;
+  PcmBuffer pcm;             // interleaved, the sound's channels (pgr4-nx, 2026-12-10: was a vector)
+  // pgr4-nx (2026-12-10, renut_xmo_pcm_store): the chain (an XmoPcmStore) the context reads its packets from, the one
+  // put at the packet its own decoder was put at; null: it decodes itself. Taken at each positioning, given back at the
+  // next and at the context's end.
+  void* chain = nullptr;
+  std::vector<float> verify_pcm;  // renut_xmo_pcm_store_verify: the own decoder's packet
   uint32_t missing_id = 0;   // the sound last found unreadable (logged once)
 };
 
@@ -455,8 +684,11 @@ int XmaContext::DecodeXmoFrame(const uint8_t* packet, uint32_t frame_offset, boo
     x.decoder_rate = x.decoder ? s->opus_rate : 0;
     x.positioned = false;
   }
-  alignas(16) float planes[2][kSamplesPerFrame] = {};
+  // pgr4-nx (2026-12-10): not zeroed whole at every frame (4 KB); the silent frame and a short frame's tail are zeroed
+  // below, and every other sample is written. The same frame.
+  alignas(16) float planes[2][kSamplesPerFrame];
   if (!s || !x.decoder) {
+    std::memset(planes, 0, sizeof(planes));
     if (x.missing_id != id && g_xmo_warnings.fetch_add(1, std::memory_order_relaxed) < 20)
       REXAPU_WARN("[xmo] context {}: sound {:08X} has no Opus to play: silent", id_, id);
     x.missing_id = id;
@@ -483,28 +715,67 @@ int XmaContext::DecodeXmoFrame(const uint8_t* packet, uint32_t frame_offset, boo
       x.pcm_start = uint64_t(x.next_packet) * packet_samples;
       x.pcm.clear();
       x.positioned = true;
+      // pgr4-nx (2026-12-10, renut_xmo_pcm_store): the chain put at this packet has the very samples this decoder would
+      // make from here (both from a fresh decoder, in order).
+      XmoStoreRelease(static_cast<XmoPcmStore*>(x.chain));
+      x.chain = XmoStoreOn() ? XmoStoreAcquire(*s, channels, x.next_packet) : nullptr;
     }
-    x.packet_pcm.resize(size_t(kXmoMaxPacketSamples) * channels);
     while (x.pcm_start + x.pcm.size() / channels < b && x.next_packet < packets) {
-      const uint32_t at = s->opus_offset[x.next_packet], size = s->opus_offset[x.next_packet + 1] - at;
-      int n = rex::audio::xmo_opus::Decode(x.decoder, s->opus.data() + at, int(size), x.packet_pcm.data(),
-                                          kXmoMaxPacketSamples);
-      if (n < 0) {
-        if (g_xmo_warnings.fetch_add(1, std::memory_order_relaxed) < 20)
-          REXAPU_WARN("[xmo] context {}: sound {:08X} packet {}: Opus error {}: silent", id_, id, x.next_packet, n);
-        n = int(packet_samples);
-        std::fill_n(x.packet_pcm.begin(), size_t(n) * channels, 0.0f);
+      float* const room = x.pcm.room(size_t(kXmoMaxPacketSamples) * channels);  // pgr4-nx: decoded in place
+      int n;
+      if (x.chain) {
+        n = XmoStorePacket(*static_cast<XmoPcmStore*>(x.chain), *s, channels, x.next_packet, room, id_);
+        if (XmoStoreVerify()) [[unlikely]] {  // the own decoder as well, compared
+          const uint32_t at = s->opus_offset[x.next_packet], size = s->opus_offset[x.next_packet + 1] - at;
+          x.verify_pcm.resize(size_t(kXmoMaxPacketSamples) * channels);
+          int m = rex::audio::xmo_opus::Decode(x.decoder, s->opus.data() + at, int(size), x.verify_pcm.data(),
+                                              kXmoMaxPacketSamples);
+          if (m < 0) {
+            m = int(packet_samples);
+            std::fill_n(x.verify_pcm.begin(), size_t(m) * channels, 0.0f);
+          }
+          g_xmo_store_checked.fetch_add(1, std::memory_order_relaxed);
+          if (m != n || std::memcmp(x.verify_pcm.data(), room, size_t(n) * channels * sizeof(float)) != 0)
+            g_xmo_store_differ.fetch_add(1, std::memory_order_relaxed);
+        }
+      } else {
+        const uint32_t at = s->opus_offset[x.next_packet], size = s->opus_offset[x.next_packet + 1] - at;
+        n = rex::audio::xmo_opus::Decode(x.decoder, s->opus.data() + at, int(size), room, kXmoMaxPacketSamples);
+        if (n < 0) {
+          if (g_xmo_warnings.fetch_add(1, std::memory_order_relaxed) < 20)
+            REXAPU_WARN("[xmo] context {}: sound {:08X} packet {}: Opus error {}: silent", id_, id, x.next_packet, n);
+          n = int(packet_samples);
+          std::fill_n(room, size_t(n) * channels, 0.0f);
+        }
+        g_xmo_own_decoded.fetch_add(1, std::memory_order_relaxed);
       }
-      x.pcm.insert(x.pcm.end(), x.packet_pcm.begin(), x.packet_pcm.begin() + size_t(n) * channels);
+      x.pcm.commit(size_t(n) * channels);
       ++x.next_packet;
+    }
+    // pgr4-nx (2026-12-10, renut_xmo_pcm_store): a 10 s-ish line of the store's counts (every 16,384 frames).
+    if ((g_xmo_frames.fetch_add(1, std::memory_order_relaxed) & 16383u) == 16383u && XmoStoreOn()) {
+      REXAPU_INFO("[xmo] pcm store (renut_xmo_pcm_store), since the start: {} packets read from the chains, {} decoded "
+                  "into them, {} decoded by contexts; chains made {} from packet 0 and {} from later packets, {} "
+                  "evicted, {} refused (longer than 4 MB, or no room under renut_xmo_pcm_store_mb); {} MB held{}",
+                  g_xmo_store_packets.load(std::memory_order_relaxed),
+                  g_xmo_store_decoded.load(std::memory_order_relaxed),
+                  g_xmo_own_decoded.load(std::memory_order_relaxed),
+                  g_xmo_store_from_zero.load(std::memory_order_relaxed),
+                  g_xmo_store_from_later.load(std::memory_order_relaxed),
+                  g_xmo_store_evicted.load(std::memory_order_relaxed),
+                  g_xmo_store_refused.load(std::memory_order_relaxed), g_xmo_store_bytes >> 20,
+                  XmoStoreVerify() ? fmt::format("; verify: {} packets checked, {} differ",
+                                                 g_xmo_store_checked.load(std::memory_order_relaxed),
+                                                 g_xmo_store_differ.load(std::memory_order_relaxed))
+                                   : std::string());
     }
     // Keep from this frame's first input on (it may be asked for again: a loop of one frame).
     if (a > x.pcm_start) {
       const size_t drop = size_t(std::min<uint64_t>(a - x.pcm_start, x.pcm.size() / channels)) * channels;
-      x.pcm.erase(x.pcm.begin(), x.pcm.begin() + drop);
+      x.pcm.drop(drop);  // pgr4-nx (2026-12-10): the read position moves on (nothing is moved)
       x.pcm_start += drop / channels;
     }
-    const float* in = x.pcm.data();
+    const float* in = x.pcm.read();
     const uint64_t have_end = x.pcm_start + x.pcm.size() / channels;  // short at the stream's end
     if (!resample) {
       const size_t have = size_t(std::min<uint64_t>(kSamplesPerFrame, have_end > a ? have_end - a : 0));
@@ -517,6 +788,8 @@ int XmaContext::DecodeXmoFrame(const uint8_t* packet, uint32_t frame_offset, boo
           planes[0][i] = planes[1][i] = f[i];
         }
       }
+      for (size_t i = have; i < kSamplesPerFrame; ++i)  // pgr4-nx: a short frame's tail (was the whole zeroing)
+        planes[0][i] = planes[1][i] = 0.0f;
     } else {
       const ResampleTable& rt = GetResampleTable();
       for (uint32_t i = 0; i < kSamplesPerFrame; ++i) {
@@ -550,8 +823,12 @@ XmaContext::XmaContext()
 
 XmaContext::~XmaContext() {
   if (xmo_) {  // culdcept-nx (2026-11-20)
+    XmoStoreRelease(static_cast<XmoPcmStore*>(xmo_->chain));  // pgr4-nx (2026-12-10)
     rex::audio::xmo_opus::Destroy(xmo_->decoder);
     delete xmo_;
+  }
+  if (av_packet_) {
+    av_packet_free(&av_packet_);  // port 767 (upstream ReXGlue v0.15.0): with its 128 KB buffer
   }
   if (av_context_) {
     avcodec_free_context(&av_context_);
@@ -657,10 +934,10 @@ uint64_t PacketKey(uint64_t seed, const uint8_t* data, size_t size) {
     uint64_t v0, v1;
     std::memcpy(&v0, data + i, 8);
     std::memcpy(&v1, data + i + 8, 8);
-    a = __builtin_aarch64_crc32cx(a, v0);
-    b = __builtin_aarch64_crc32cx(b, v1);
+    a = __crc32cd(a, v0);
+    b = __crc32cd(b, v1);
   }
-  for (; i < size; ++i) a = __builtin_aarch64_crc32cb(a, data[i]);
+  for (; i < size; ++i) a = __crc32cb(a, data[i]);
   return (uint64_t(b) << 32 | a) ^ seed * 0x9E3779B97F4A7C15ull;
 #else
   uint64_t h = seed * 0x9E3779B97F4A7C15ull ^ size;
@@ -895,7 +1172,8 @@ static std::string XmaFrameCacheReport() {
 // blur-nx (2026-11-13, cache v2): this frame as the context's previous one (the next frame's key; the catch-up's
 // packet): its bytes and FFmpeg's zero padding past them, as the decoder was given them (ProcessFrame's xma_frame_).
 void XmaContext::CacheKeepPrev(const uint8_t* data, uint32_t size, uint64_t hash) {
-  static_assert(sizeof(cache_prev_packet_) >= sizeof(xma_frame_) + AV_INPUT_BUFFER_PADDING_SIZE);
+  static_assert(kXmaPacketPadding == AV_INPUT_BUFFER_PADDING_SIZE);
+  static_assert(sizeof(cache_prev_packet_) >= kXmaPacketMaxBytes + AV_INPUT_BUFFER_PADDING_SIZE);
   std::memcpy(cache_prev_packet_.data(), data, size);
   std::memset(cache_prev_packet_.data() + size, 0, AV_INPUT_BUFFER_PADDING_SIZE);
   cache_prev_size_ = size;
@@ -922,6 +1200,8 @@ bool XmaContext::DecodeFrame(int prepared, int sample_rate, bool stereo) {
     }
     if (!DecodePacket(av_context_, av_packet_, av_frame_)) return false;
     ConvertFrame(reinterpret_cast<const uint8_t**>(&av_frame_->data), stereo, raw_frame_.data());
+    // pgr3-nx (2026-12-02): released as soon as its samples are copied (DecodePacket says why).
+    av_frame_unref(av_frame_);
     return true;
   };
   if (!on) return decode();
@@ -940,6 +1220,7 @@ bool XmaContext::DecodeFrame(int prepared, int sample_rate, bool stereo) {
     }
     if (chain_context_ && chain_frame_ && DecodePacket(chain_context_, av_packet_, chain_frame_)) {
       ConvertFrame(reinterpret_cast<const uint8_t**>(&chain_frame_->data), stereo, chain_raw_.data());
+      av_frame_unref(chain_frame_);  // pgr3-nx (2026-12-02): as av_frame_ (DecodePacket)
       chain_ok = true;
     }
   }
@@ -1006,6 +1287,7 @@ bool XmaContext::DecodeFrame(int prepared, int sample_rate, bool stereo) {
     av_packet_->data = cache_prev_packet_.data();
     av_packet_->size = int(cache_prev_size_);
     const bool ok = OpenCodec() && DecodePacket(av_context_, av_packet_, av_frame_);
+    av_frame_unref(av_frame_);  // pgr3-nx (2026-12-02): its output is discarded (DecodePacket)
     av_packet_->data = data;
     av_packet_->size = size;
     cache_behind_ = false;
@@ -1118,7 +1400,7 @@ void XmaContext::NoteProduction(bool produced, uint8_t reason, const XMA_CONTEXT
   const double ms = std::chrono::duration<double, std::milli>(now - silence_from_).count();
   if (ms >= 50.0 && lines.fetch_add(1, std::memory_order_relaxed) < 200) {
     REXLOG_INFO("[xma] silence: context {} spent {:.0f} ms without producing and plays again ({} empty passes, "
-                "last reason {}: 1 flush only, 2 no input, 3 no progress, 4 error; inputs {}{}, current buffer {}, "
+                "last reason {}: 1 flush only, 2 no input, 3 no progress, 4 error, 5 buffer change; inputs {}{}, current buffer {}, "
                 "loops {})",
                 id_, ms, passed_silence_, silence_reason_, uint32_t(data.input_buffer_0_valid),
                 uint32_t(data.input_buffer_1_valid), uint32_t(data.current_buffer), uint32_t(data.loop_count));
@@ -1263,6 +1545,7 @@ bool XmaContext::Work() {
   }
 
   uint8_t silence_reason = 0;  // Measurement only
+  static const bool stop_at_buffer_change = REXCVAR_GET(mua_xma_stop_at_buffer_change);  // port 811
   uint32_t zero_output_iters = 0;
   while (remaining_subframe_blocks_in_output_buffer_ >= minimum_subframe_decode_count) {
     const uint32_t previous_offset = data.input_buffer_read_offset;
@@ -1299,6 +1582,13 @@ bool XmaContext::Work() {
         previous_loop_count == data.loop_count &&
         previous_subframes == current_frame_remaining_subframes_) {
       silence_reason = 3;
+      break;
+    }
+    // Port 811 (mua-nx, mua_xma_stop_at_buffer_change, 2026-12-04): the pass ends where the read moves into the other input
+    // buffer, and the new buffer is decoded from the next kick. The hardware reads a new buffer's packets only as playback
+    // needs them, never in the instant of the change.
+    if (data.current_buffer != previous_buffer && stop_at_buffer_change) {
+      silence_reason = 5;  // Measurement only
       break;
     }
   }
@@ -1667,9 +1957,15 @@ kPacketInfo XmaContext::GetPacketInfo(uint8_t* packet, uint32_t frame_offset) {
 
 void XmaContext::StoreContextMerged(const XMA_CONTEXT_DATA& data,
                                     const XMA_CONTEXT_DATA& initial_data, uint8_t* context_ptr) {
+  if (ContextWordUpdates()) {  // port 775
+    PublishDecodeProgress(context_ptr, initial_data, data);
+    return;
+  }
   XMA_CONTEXT_DATA fresh(context_ptr);
 
-  fresh.loop_count = data.loop_count;
+  static const bool loop_count_guest_kept = REXCVAR_GET(xma_loop_count_guest_kept);  // port 613
+  if (!loop_count_guest_kept || data.loop_count != initial_data.loop_count)
+    fresh.loop_count = data.loop_count;
   fresh.output_buffer_write_offset = data.output_buffer_write_offset;
   if (initial_data.input_buffer_0_valid && !data.input_buffer_0_valid) {
     fresh.input_buffer_0_valid = 0;
@@ -1808,8 +2104,35 @@ void XmaContext::PreparePacket(uint32_t frame_size, uint32_t frame_padding) {
   xma_frame_[0] = ((frame_padding & 7) << 5) | ((padding_end & 7) << 2);
 }
 
+// pgr3-nx (2026-12-02, the XMA worker's crash: twice in about 55 console runs, at the race's first XMA sounds, a fault
+// in av_frame_unref inside avcodec_receive_frame, freeing the frame's side data). With AV_CODEC_FLAG2_SKIP_MANUAL
+// FFmpeg gives every decoded frame a SKIP_SAMPLES side data (decode.c), and the frame kept it, its buffer references and
+// its decode data until the context's next decode: small heap blocks alive for minutes in PGR3 (a few XMA frames a
+// minute), the race's load in between. Something wrote over them, and the next decode freed what it found. The callers
+// now release the frame right after its samples are copied, so no FFmpeg frame block outlives a decode, and here the
+// frame must be empty. One that is not was written by something else: it is logged (what was in it says what wrote it)
+// and left alone (not freed: its pointers are not FFmpeg's), and a fresh frame decodes. The decoded samples are the
+// same.
 bool XmaContext::DecodePacket(AVCodecContext* av_context, const AVPacket* av_packet,
-                              AVFrame* av_frame) {
+                              AVFrame*& av_frame) {
+  if (av_frame->buf[0] || av_frame->nb_side_data || av_frame->side_data || av_frame->extended_buf ||
+      av_frame->nb_extended_buf || av_frame->private_ref || av_frame->extended_data != av_frame->data) [[unlikely]] {
+    static std::atomic<uint32_t> logged{0};
+    if (logged.fetch_add(1, std::memory_order_relaxed) < 8) {
+      const uint32_t* w = reinterpret_cast<const uint32_t*>(av_frame);
+      std::string words;
+      for (size_t i = 0; i < sizeof(AVFrame) / 4 && i < 128; ++i) words += fmt::format("{:08X} ", w[i]);
+      REXAPU_ERROR("XmaContext {}: its FFmpeg frame was written by something else between decodes (buf[0] {}, "
+                   "side data {} x{}, extended buf {} x{}, private ref {}, extended data {} for {}); a fresh frame "
+                   "decodes. Its words: {}",
+                   id(), fmt::ptr(av_frame->buf[0]), fmt::ptr(av_frame->side_data), av_frame->nb_side_data,
+                   fmt::ptr(av_frame->extended_buf), av_frame->nb_extended_buf, fmt::ptr(av_frame->private_ref),
+                   fmt::ptr(av_frame->extended_data), fmt::ptr(av_frame->data), words);
+    }
+    AVFrame* fresh = av_frame_alloc();
+    if (!fresh) return false;
+    av_frame = fresh;  // (the old one is left as it is)
+  }
   auto ret = avcodec_send_packet(av_context, av_packet);
   if (ret < 0) {
     char errbuf[AV_ERROR_MAX_STRING_SIZE];
@@ -1879,6 +2202,19 @@ void XmaContext::Decode(XMA_CONTEXT_DATA* data) {
 
   const uint32_t current_input_size = GetCurrentInputBufferSize(data);
   const uint32_t current_input_packet_count = current_input_size / kBytesPerPacket;
+
+  // Port 767: the buffer is used up. The swap moves the offset to the first frame of the other buffer, so this cannot repeat.
+  static const bool past_end_swaps = REXCVAR_GET(xma_offset_past_end_swaps);
+  if (past_end_swaps && data->input_buffer_read_offset >= size_t{current_input_size} * 8) {
+    static std::atomic<uint32_t> logged{0};
+    if (logged.fetch_add(1, std::memory_order_relaxed) < 16) {
+      REXAPU_WARN("XmaContext {}: read offset {} at or past the end of input buffer {} ({} bytes): on to the other one", id(),
+                  static_cast<uint32_t>(data->input_buffer_read_offset), static_cast<uint32_t>(data->current_buffer),
+                  current_input_size);
+    }
+    SwapInputBuffer(data);
+    return;
+  }
 
   const int16_t packet_index = GetPacketNumber(current_input_size, data->input_buffer_read_offset);
 
@@ -1982,6 +2318,22 @@ void XmaContext::Decode(XMA_CONTEXT_DATA* data) {
                   kBytesPerPacketData);
       input_second_half = true;
     }
+  }
+
+  // Port 810 (mua-nx, xma_frame_guard): see rex/audio/xma/frame_guard.h. The line's count is capped.
+  if (REXCVAR_GET(xma_frame_guard) &&
+      !xma::FrameFitsCopy(relative_offset, packet_info.current_frame_size_, kBitsPerPacketHeader, kBitsPerFrameHeader,
+                          uint64_t(kBytesPerPacketData) * 2 * 8, xma_frame_.size())) {
+    static std::atomic<uint32_t> reported{0};
+    if (reported.fetch_add(1, std::memory_order_relaxed) < 16)
+      REXAPU_WARN("XmaContext {}: frame skipped, it does not fit the copy buffers (read offset {}, packet {}, "
+                  "relative offset {}, frame size {} bits) [xma_frame_guard]",
+                  id(), uint32_t(data->input_buffer_read_offset), int(packet_index), relative_offset,
+                  packet_info.current_frame_size_);
+    if (!LoopWholeBuffer(data, next_packet_index, current_input_packet_count)) {
+      AdvanceInputPacket(data, next_packet_index);
+    }
+    return;
   }
 
   std::memcpy(input_buffer_.data(), packet + kBytesPerPacketHeader, kBytesPerPacketData);

@@ -1,5 +1,6 @@
 #include "shader_recompiler.h"
 #include "shader_common.h"
+#include "renut_interpolators.h"  // port 576: RENUT_INTERPOLATOR_TANGENT1 (the host geometry shaders read it too)
 #ifdef RENUT_RECOMP
 #include "banjo_pred_select.h"  // banjo-nx: predicated blocks without a branch
 #include "banjo_bool_spec.h"    // banjo-nx: bool constants as specialization constants
@@ -17,6 +18,8 @@ static constexpr std::string_view CUBE_OP_PLACEHOLDER = "renutCubeOp";
 static constexpr std::string_view CUBE_SLOTS_PLACEHOLDER = "//@renut_cube_slots@\n";
 // vivapinata-nx (2026-11-03): stands after renutVertexRegisters for the control points' read (fetchesControlPoints).
 static constexpr std::string_view CONTROL_POINTS_PLACEHOLDER = "/*renut control points*/";
+// Port 916: stands where gradH and gradV are declared, filled only for a shader that uses them (usesRegGradients).
+static constexpr std::string_view REG_GRADIENTS_PLACEHOLDER = "/*renut gradients*/";
 #endif
 
 static constexpr char SWIZZLES[] = 
@@ -151,6 +154,23 @@ static constexpr DeclUsageLocation USAGE_LOCATIONS[] =
 static bool DoWhileOn()
 {
     static const bool on = [] { const char* v = std::getenv("RENUT_RECOMP_DO_WHILE"); return !(v && v[0] == '0'); }();
+    return on;
+}
+
+// Port 915 (evil_within-nx dbd9f88a): a loop constant's count and start are unsigned bytes (see shader_common.h's
+// g_LoopConstant). RENUT_RECOMP_LOOP_UNSIGNED=0 in the translator's environment: signed bytes, as before.
+// Port 916 (evil_within-nx dbd9f88a): setGradientsH / setGradientsV and the fetches that use their gradients (useRegGradients).
+// RENUT_RECOMP_REG_GRADIENTS=0 in the translator's environment: the gradients are left out and such a fetch samples as a
+// plain one, as before.
+static bool RegGradientsOn()
+{
+    static const bool on = [] { const char* v = std::getenv("RENUT_RECOMP_REG_GRADIENTS"); return !(v && v[0] == '0'); }();
+    return on;
+}
+
+static bool LoopCountUnsigned()
+{
+    static const bool on = [] { const char* v = std::getenv("RENUT_RECOMP_LOOP_UNSIGNED"); return !(v && v[0] == '0'); }();
     return on;
 }
 
@@ -445,12 +465,13 @@ static constexpr std::pair<DeclUsage, size_t> INTERPOLATORS[] =
 #ifdef RENUT_INTERPOLATOR_POSITION1  // renut-ultimate: opt-in (every shader declares every interpolator)
     { DeclUsage::Position, 1 },
 #endif
-    // kanelynch-nx (2026-12-05): one Kane & Lynch vertex shader writes oColor2-4 and its pixel shader reads iColor2-4
-    // (the PC build's DXC errors: "use of undeclared identifier"). Last, so every interpolator before it keeps its
-    // location. On in this port (RENUT_INTERPOLATOR_COLOR2_4=0 to leave them out).
-#ifndef RENUT_INTERPOLATOR_COLOR2_4
-#define RENUT_INTERPOLATOR_COLOR2_4 1
+    // Port 576 (pgr4-nx, 2026-12-04): Project Gotham Racing 4's shaders pass a vector through TANGENT1 (vertex shaders
+    // write oTangent1, pixel shaders read iTangent1). Last, so every interpolator before it keeps its location. Opt-in
+    // (renut_interpolators.h, which the host geometry shaders read too).
+#if RENUT_INTERPOLATOR_TANGENT1
+    { DeclUsage::Tangent, 1 },
 #endif
+    // Port 609 (kanelynch-nx, 2026-12-05): COLOR2-4, last (renut_interpolators.h; the geometry shaders pass them too).
 #if RENUT_INTERPOLATOR_COLOR2_4
     { DeclUsage::Color, 2 },
     { DeclUsage::Color, 3 },
@@ -794,9 +815,19 @@ void ShaderRecompiler::recompile(const TextureFetchInstruction& instr, bool bicu
 {
 #ifdef RENUT_RECOMP
     textureFetchMask |= 1u << (instr.constIndex & 31);
+    // tekken6-nx (2026-11-25, Azazel's crystal body): the fetch constants this shader samples as cubes, in shaderFlags
+    // bits 4.. (SHADER_FLAG_CUBE_SHIFT; kShaderFlagCubeShift in renut's shader_cache.h). A game can bind a 2D texture
+    // to a cube fetch (Xenos then reads the face's coordinates on the one image); the renderer gives such a slot a cube
+    // made of the 2D texture.
+    if (instr.dimension == TextureDimension::TextureCube && instr.opcode != FetchOpcode::SetTextureLod &&
+        instr.constIndex < 28)
+        shaderFlags |= 1u << (SHADER_FLAG_CUBE_SHIFT + instr.constIndex);
     if (instr.dimension == TextureDimension::TextureCube)
         hasCubeFetch = true;  // vivapinata-nx (2026-11-03): see CUBE_OP_PLACEHOLDER
-    if (!isPixelShader && instr.opcode != FetchOpcode::SetTextureLod && instr.dstRegister == 0)
+    if (!isPixelShader && instr.opcode != FetchOpcode::SetTextureLod &&
+        !(RegGradientsOn() && (instr.opcode == FetchOpcode::SetTextureGradientsHorz ||
+                               instr.opcode == FetchOpcode::SetTextureGradientsVert)) &&
+        instr.dstRegister == 0)
         vertexIndexOverwritten = true;  // see recompile(const AluInstruction&)
     // vivapinata-nx (2026-11-03, census): a fetch that names its own filters (3: as the fetch constant says). The host's sampler
     // comes from the fetch constant alone, so this says which shaders that gets wrong.
@@ -816,6 +847,73 @@ void ShaderRecompiler::recompile(const TextureFetchInstruction& instr, bool bicu
         if (instr.isPredicated)
             print("if ({}p0) ", instr.predCondition ? "" : "!");
         println("lod = r{}.{};", instr.srcRegister, SWIZZLES[instr.srcSwizzle & 0x3]);
+        return;
+    }
+
+    // Port 916: setGradientsH / setGradientsV store the explicit gradients a following useRegGradients fetch samples with.
+    if (RegGradientsOn() &&
+        (instr.opcode == FetchOpcode::SetTextureGradientsHorz || instr.opcode == FetchOpcode::SetTextureGradientsVert))
+    {
+        usesRegGradients = true;
+        indent();
+        if (instr.isPredicated)
+            print("if ({}p0) ", instr.predCondition ? "" : "!");
+        print("{} = r{}.", instr.opcode == FetchOpcode::SetTextureGradientsHorz ? "gradH" : "gradV", instr.srcRegister);
+        for (size_t i = 0; i < 3; i++)
+            out += SWIZZLES[(instr.srcSwizzle >> (i * 2)) & 0x3];
+        out += ";\n";
+        return;
+    }
+#endif
+
+#ifdef RENUT_RECOMP
+    // renut-ultimate port 890 (ncaa14-nx 14df6486, 2026-12-08; finding 10, the jersey numbers): getGradients writes the
+    // screen-space gradients of its source's first two components, (ddx(s.x), ddy(s.x), ddx(s.y), ddy(s.y)), coarse, as
+    // Xenia's translators do (sdk/.../dxbc_translator_fetch.cpp, spirv_translator_fetch.cpp); zeros in a vertex shader (no
+    // derivatives there). Before it was not translated and its destination kept what the register held (a shader that
+    // fades by 1 - sat(|gradient| sum) got its texture coordinates in place of the gradients: faint numbers).
+    // RENUT_RECOMP_GRADIENTS=0 in the translator's environment leaves it out, as before. Only the written components
+    // are assigned; the constant 0 / 1 swizzles of the destination are written as for the other fetches.
+    static const bool gradients = [] { const char* v = std::getenv("RENUT_RECOMP_GRADIENTS"); return !(v && v[0] == '0'); }();
+    if (instr.opcode == FetchOpcode::GetTextureGradients && gradients)
+    {
+        if (instr.isPredicated)
+        {
+            indent();
+            println("if ({}p0)", instr.predCondition ? "" : "!");
+        }
+        indent();
+        out += "{\n";
+        ++indentation;
+        indent();
+        print("float2 gradSrc = r{}.", instr.srcRegister);
+        for (size_t i = 0; i < 2; i++)
+            out += SWIZZLES[((instr.srcSwizzle >> (i * 2))) & 0x3];
+        out += ";\n";
+        indent();
+        if (isPixelShader)
+            out += "float4 grad = float4(ddx_coarse(gradSrc.x), ddy_coarse(gradSrc.x), ddx_coarse(gradSrc.y), ddy_coarse(gradSrc.y));\n";
+        else
+            out += "float4 grad = float4(0.0, 0.0, 0.0, 0.0);\n";
+        bool any = false;
+        for (size_t i = 0; i < 4; i++)
+        {
+            const auto swizzle = getDestSwizzle(instr.dstSwizzle, i);
+            any = any || (swizzle >= FetchDestinationSwizzle::X && swizzle <= FetchDestinationSwizzle::W);
+        }
+        if (any)
+        {
+            indent();
+            print("r{}.", instr.dstRegister);
+            printDstSwizzle(instr.dstSwizzle, false);
+            out += " = grad.";
+            printDstSwizzle(instr.dstSwizzle, true);
+            out += ";\n";
+        }
+        printDstSwizzle01(instr.dstRegister, instr.dstSwizzle);
+        --indentation;
+        indent();
+        out += "}\n";
         return;
     }
 #endif
@@ -970,14 +1068,21 @@ void ShaderRecompiler::recompile(const TextureFetchInstruction& instr, bool bicu
     static const bool xenosLod = [] { const char* v = std::getenv("RENUT_RECOMP_XENOS_LOD"); return !(v && v[0] == '0'); }();
     const bool isTextureFetch = instr.opcode == FetchOpcode::TextureFetch;
     const bool useCompLod = isPixelShader && instr.useCompLod;
-    const bool explicitLod = xenosLod ? (isTextureFetch && !useCompLod)
-                                      : (isTextureFetch && (!isPixelShader || instr.useRegLod));
+    // Port 916: register gradients stand in for the computed ones only; a fetch with an explicit (register) LOD keeps it, as
+    // on Xenos, where use_register_gradients matters only with use_computed_lod (hardened at the merge).
+    const bool explicitGrad = RegGradientsOn() && isTextureFetch && instr.useRegGradients && instr.useCompLod;
+    if (explicitGrad)
+        usesRegGradients = true;
+    const bool explicitLod = !explicitGrad && (xenosLod ? (isTextureFetch && !useCompLod)
+                                                        : (isTextureFetch && (!isPixelShader || instr.useRegLod)));
     // vivapinata-nx (2026-11-03): a fetch's own LOD bias, in 16ths, added to the computed LOD (xenia 8a64861). Its ground
     // layers (0F8483A3 and three more) ask for +2 on one texture; without it those stones were speckled with mips too sharp.
-    const bool biasedLod = xenosLod ? (isTextureFetch && useCompLod && (instr.useRegLod || instr.lodBias != 0))
-                                    : (isTextureFetch && isPixelShader && !instr.useRegLod && instr.useCompLod &&
-                                       instr.lodBias != 0 && instr.dimension == TextureDimension::Texture2D);
-    if (explicitLod)
+    const bool biasedLod = !explicitGrad && (xenosLod ? (isTextureFetch && useCompLod && (instr.useRegLod || instr.lodBias != 0))
+                                                      : (isTextureFetch && isPixelShader && !instr.useRegLod && instr.useCompLod &&
+                                                         instr.lodBias != 0 && instr.dimension == TextureDimension::Texture2D));
+    if (explicitGrad)
+        out += "Grad";
+    else if (explicitLod)
         out += "Level";
     else if (biasedLod)
         out += "Bias";
@@ -1049,7 +1154,52 @@ void ShaderRecompiler::recompile(const TextureFetchInstruction& instr, bool bicu
     }
 
 #ifdef RENUT_RECOMP
-    if (xenosLod && (explicitLod || biasedLod))
+    if (explicitGrad)
+    {
+        // Port 916: the stored gradients, in normalized units when the fetch's coordinates are texel ones, scaled by the
+        // register LOD and the instruction's bias as Xenos does (2^lod, 2^bias).
+        std::string gradScale;
+        if (instr.useRegLod && instr.lodBias != 0)
+            gradScale = fmt::format(" * exp2(lod + {:.4f})", instr.lodBias * 0.0625f);
+        else if (instr.useRegLod)
+            gradScale = " * exp2(lod)";
+        else if (instr.lodBias != 0)
+            gradScale = fmt::format(" * exp2({:.4f})", instr.lodBias * 0.0625f);
+
+        auto printGradVec = [&](const char* varName)
+        {
+            out += ", ";
+            if (instr.dimension == TextureDimension::Texture1D)
+            {
+                if (instr.texCoordDenorm)
+                    print("(float2({}.x, 0.0) / float2(getTexture2DSize({}_Texture2DDescriptorIndex).x, 1.0))", varName, constNamePtr);
+                else
+                    print("float2({}.x, 0.0)", varName);
+            }
+            else if (instr.dimension == TextureDimension::Texture2D)
+            {
+                if (instr.texCoordDenorm)
+                    print("({}.xy / getTexture2DSize({}_Texture2DDescriptorIndex))", varName, constNamePtr);
+                else
+                    print("{}.xy", varName);
+            }
+            else if (instr.dimension == TextureDimension::Texture3D)
+            {
+                if (instr.texCoordDenorm)
+                    print("({} / getTexture3DSize({}_Texture3DDescriptorIndex))", varName, constNamePtr);
+                else
+                    out += varName;
+            }
+            else
+            {
+                out += varName;
+            }
+            out += gradScale;
+        };
+        printGradVec("gradH");
+        printGradVec("gradV");
+    }
+    else if (xenosLod && (explicitLod || biasedLod))
     {
         // Port 417: the register LOD and the instruction's bias add up (explicit: the level; computed: the bias).
         const bool hasBias = instr.lodBias != 0;
@@ -1107,6 +1257,28 @@ void ShaderRecompiler::recompile(const TextureFetchInstruction& instr, bool bicu
     }
 }
 
+// Port 590 (upstream ReXGlue SDK v0.13.0 189b0f1, after Xenia canary 3a44f20; off by default): RENUT_TRANSCENDENTAL_BITS=N
+// (1-22; upstream's 21) in the translator's environment rounds the results of the transcendental scalar ops (EXP, LOG,
+// LOGC, RCP*, RSQ*, SQRT; not SIN / COS, as upstream) to N mantissa bits (shader_common.h's renutRoundMantissa), defining
+// RENUT_TRANSCENDENTAL_TRUNCATE_BITS ahead of shader_common.h. The Xenos' own precision is not known, and it changes nearly
+// every shader (a package and DKSH cache made again): for a port whose picture differs from the 360's around such
+// results. Unset, empty, 0 or out of range: 0 (off), every shader's text as before.
+static uint32_t TranscendentalTruncateBits() {
+    static const uint32_t bits = [] {
+        const char* v = std::getenv("RENUT_TRANSCENDENTAL_BITS");
+        if (v == nullptr || v[0] == '\0')
+            return 0u;
+        char* end = nullptr;
+        const unsigned long n = std::strtoul(v, &end, 10);
+        if (end == v || *end != '\0' || n < 1 || n > 22)
+            return 0u;
+        return uint32_t(23 - n);
+    }();
+    return bits;
+}
+static std::string_view RoundOpen() { return TranscendentalTruncateBits() ? "renutRoundMantissa(" : ""; }
+static std::string_view RoundClose() { return TranscendentalTruncateBits() ? ")" : ""; }
+
 // asura-nx (v1.0.0): scalar LOG / LOGC and RSQ / RSQC of |x| ("avoid NaN on negative log2/inversesqrt inputs", "matching
 // D3D9 LOG/RSQ"; not checked against the Xenos). Off unless ASURA_LOG_RSQ_ABS=1 in the translator's environment: every
 // shader's text as before.
@@ -1147,6 +1319,48 @@ static bool SdExportSplitLanes() {
         return !(v != nullptr && v[0] == '0');
     }();
     return on;
+}
+
+// Port 612 (f3-nx v1.0.2, YottaImoto/F3NX 5c276b60, its shader_recompiler.cpp of 2026-12-07; Xenia's translators,
+// spirv_shader_translator_alu.cpp / dxbc_shader_translator_alu.cpp): the Xenos multiplies as Shader Model 3 does, 0 times
+// anything is 0, infinity and NaN included, in MUL, MAD, DP2ADD / DP3 / DP4 (each product), MULs, MUL_PREV, MULsc and
+// MUL_PREV2. The plain IEEE products gave NaN where the console gives 0: a zero vector normalised (0 * rsq(0) = 0 * inf)
+// drew Fallout 3's faces black and its blur spread them. MUL_PREV2 (pow's middle step, log -> mul -> exp) also gives
+// -FLT_MAX as the Xenos does when the previous result is -FLT_MAX or not finite, or src.b is not finite or <= 0. An operand
+// times itself keeps its plain form (0 * 0 = 0, inf * inf = inf).
+// The translator writes renutXMul(a, b) and renutXDot(a, b) (shader_common.h). For deko3d they are the plain product and
+// dot, and uam compiles every float multiply with Maxwell's own form of the rule (FMUL.FMZ / FFMA.FMZ, uam patch 14,
+// renut_deko3d_uam_mul_zero_wins): no instruction more and the GLSL as before (F3NX's selects grew Katamari's package
+// 8.2 % and cost a compare and a select a product). Elsewhere (Vulkan's SPIR-V, D3D12's DXIL: no such mode) the compare
+// and select. RENUT_RECOMP_XENOS_MUL in the translator's environment: unset (or anything else) that; "select" the compare
+// and select for deko3d too (RENUT_XENOS_MUL_SELECT ahead of shader_common.h: for a uam without patch 14); "0" the plain
+// IEEE products everywhere, every shader's text as before.
+enum class XenosMulMode { kOff, kMacros, kSelect };
+static XenosMulMode XenosMul_Mode() {
+    static const XenosMulMode mode = [] {
+        const char* v = std::getenv("RENUT_RECOMP_XENOS_MUL");
+        if (v != nullptr && v[0] == '0')
+            return XenosMulMode::kOff;
+        if (v != nullptr && std::string_view(v) == "select")
+            return XenosMulMode::kSelect;
+        return XenosMulMode::kMacros;
+    }();
+    return mode;
+}
+static bool XenosMulOn() { return XenosMul_Mode() != XenosMulMode::kOff; }
+
+// The product a * b in the Xenos' rule (a plain product for a == b or with the switch off).
+static std::string XenosMul(const std::string& a, const std::string& b) {
+    if (!XenosMulOn() || a == b)
+        return fmt::format("{} * {}", a, b);
+    return fmt::format("renutXMul({}, {})", a, b);
+}
+
+// dot(a, b) in the Xenos' rule, each product's (a plain dot for a == b).
+static std::string XenosDot(const std::string& a, const std::string& b) {
+    if (!XenosMulOn() || a == b)
+        return fmt::format("dot({}, {})", a, b);
+    return fmt::format("renutXDot({}, {})", a, b);
 }
 
 void ShaderRecompiler::recompile(const AluInstruction& instr)
@@ -1694,8 +1908,8 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
             print("{} + {}", op(VECTOR_0), op(VECTOR_1));
             break;
 
-        case AluVectorOpcode::Mul:
-            print("{} * {}", op(VECTOR_0), op(VECTOR_1));
+        case AluVectorOpcode::Mul:  // port 612: 0 * anything = 0 (XenosMul)
+            out += XenosMul(op(VECTOR_0), op(VECTOR_1));
             break;
 
         // banjo-nx (2026-10-17, from banjo-nx's translator): the Xenos has no move; the assembler writes MAX dst, src,
@@ -1742,8 +1956,8 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
             print("floor({})", op(VECTOR_0));
             break;
 
-        case AluVectorOpcode::Mad:
-            print("{} * {} + {}", op(VECTOR_0), op(VECTOR_1), op(VECTOR_2));
+        case AluVectorOpcode::Mad:  // port 612: as Mul
+            print("{} + {}", XenosMul(op(VECTOR_0), op(VECTOR_1)), op(VECTOR_2));
             break;
 
         case AluVectorOpcode::CndEq:
@@ -1758,13 +1972,13 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
             print("select({} > 0.0, {}, {})", op(VECTOR_0), op(VECTOR_1), op(VECTOR_2));
             break;
 
-        case AluVectorOpcode::Dp4:
+        case AluVectorOpcode::Dp4:  // port 612: each product as Mul's (XenosDot)
         case AluVectorOpcode::Dp3:
-            print("dot({}, {})", op(VECTOR_0), op(VECTOR_1));
+            out += XenosDot(op(VECTOR_0), op(VECTOR_1));
             break;
 
         case AluVectorOpcode::Dp2Add:
-            print("dot({}, {}) + {}", op(VECTOR_0), op(VECTOR_1), op(VECTOR_2));
+            print("{} + {}", XenosDot(op(VECTOR_0), op(VECTOR_1)), op(VECTOR_2));
             break;
 
         case AluVectorOpcode::Cube:
@@ -1911,13 +2125,22 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
             print("{} + ps", op(SCALAR_0));
             break;
 
-        case AluScalarOpcode::Muls:
-            print("{} * {}", op(SCALAR_0), op(SCALAR_1));
+        case AluScalarOpcode::Muls:  // port 612: 0 * anything = 0 (XenosMul)
+            out += XenosMul(op(SCALAR_0), op(SCALAR_1));
             break;
 
         case AluScalarOpcode::MulsPrev:
+            out += XenosMul(op(SCALAR_0), "ps");
+            break;
+
+        // Port 612: MUL_PREV2 as the Xenos has it: -FLT_MAX when the previous result is -FLT_MAX or not finite, or src.b is
+        // not finite or <= 0; else src.a * ps (0 * anything = 0).
         case AluScalarOpcode::MulsPrev2:
-            print("{} * ps", op(SCALAR_0));
+            if (XenosMulOn())
+                print("select(or(or(ps == -FLT_MAX, !isfinite(ps)), or(!isfinite({0}), ({0}) <= 0.0)), -FLT_MAX, {1})",
+                      op(SCALAR_1), XenosMul(op(SCALAR_0), "ps"));
+            else
+                print("{} * ps", op(SCALAR_0));
             break;
 
         // banjo-nx: the scalar move, as above.
@@ -1962,25 +2185,27 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
             print("floor({})", op(SCALAR_0));
             break;
 
+        // Port 590 (RENUT_TRANSCENDENTAL_BITS): RoundOpen / RoundClose wrap the result (inside the clamps, as upstream
+        // rounds before its infinity fix-ups); empty when off, so the text is as before.
         case AluScalarOpcode::Exp:
-            print("exp2({})", op(SCALAR_0));
+            print("{}exp2({}){}", RoundOpen(), op(SCALAR_0), RoundClose());
             break;
 
         case AluScalarOpcode::Logc:
         case AluScalarOpcode::Log:
             if (AsuraLogRsqAbs())  // asura-nx
-                print("clamp(log2(abs({})), FLT_MIN, FLT_MAX)", op(SCALAR_0));
+                print("clamp({}log2(abs({})){}, FLT_MIN, FLT_MAX)", RoundOpen(), op(SCALAR_0), RoundClose());
             else
-                print("clamp(log2({}), FLT_MIN, FLT_MAX)", op(SCALAR_0));
+                print("clamp({}log2({}){}, FLT_MIN, FLT_MAX)", RoundOpen(), op(SCALAR_0), RoundClose());
             break;
 
     #ifdef RENUT_RECOMP
         case AluScalarOpcode::Rcpf:
-            print("rcpf({})", op(SCALAR_0));
+            print("{}rcpf({}){}", RoundOpen(), op(SCALAR_0), RoundClose());
             break;
 
         case AluScalarOpcode::Rsqf:
-            print("rsqf({})", op(SCALAR_0));
+            print("{}rsqf({}){}", RoundOpen(), op(SCALAR_0), RoundClose());
             break;
     #endif
 
@@ -1989,7 +2214,7 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
         case AluScalarOpcode::Rcpf:
     #endif
         case AluScalarOpcode::Rcp:
-            print("clamp(rcp({}), FLT_MIN, FLT_MAX)", op(SCALAR_0));
+            print("clamp({}rcp({}){}, FLT_MIN, FLT_MAX)", RoundOpen(), op(SCALAR_0), RoundClose());
             break;
 
         case AluScalarOpcode::Rsqc:
@@ -1998,9 +2223,9 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
     #endif
         case AluScalarOpcode::Rsq:
             if (AsuraLogRsqAbs())  // asura-nx
-                print("clamp(rsqrt(abs({})), FLT_MIN, FLT_MAX)", op(SCALAR_0));
+                print("clamp({}rsqrt(abs({})){}, FLT_MIN, FLT_MAX)", RoundOpen(), op(SCALAR_0), RoundClose());
             else
-                print("clamp(rsqrt({}), FLT_MIN, FLT_MAX)", op(SCALAR_0));
+                print("clamp({}rsqrt({}){}, FLT_MIN, FLT_MAX)", RoundOpen(), op(SCALAR_0), RoundClose());
             break;
 
         case AluScalarOpcode::Subs:
@@ -2060,12 +2285,12 @@ void ShaderRecompiler::recompile(const AluInstruction& instr)
             break;
 
         case AluScalarOpcode::Sqrt:
-            print("sqrt({})", op(SCALAR_0));
+            print("{}sqrt({}){}", RoundOpen(), op(SCALAR_0), RoundClose());  // port 590
             break;
 
-        case AluScalarOpcode::Mulsc0:
+        case AluScalarOpcode::Mulsc0:  // port 612: 0 * anything = 0 (XenosMul)
         case AluScalarOpcode::Mulsc1:
-            print("{} * {}", op(SCALAR_CONSTANT_0), op(SCALAR_CONSTANT_1));
+            out += XenosMul(op(SCALAR_CONSTANT_0), op(SCALAR_CONSTANT_1));
             break;
 
         case AluScalarOpcode::Addsc0:
@@ -2344,6 +2569,22 @@ void ShaderRecompiler::recompileConstants(const uint8_t* shaderData)
 // dmc_devil-nx (DMC-11, dmc_renut_target_wide_alpha): DMC_TARGET_WIDE_ALPHA=1 in the translator's environment defines
 // it ahead of shader_common.h in every shader, whose banjoTrim then leaves the alpha of constant 927's bits 4-7 targets
 // unclamped. Unset: every shader's text as before.
+// Port 684 (prototype-nx, 2026-11-28; OFF): RENUT_RECOMP_PRECISE_POS=1 in the translator's environment makes the vertex
+// shader's position `precise`. Games draw a Z pre-pass with one vertex shader and the colour pass with another and test
+// depth EQUAL; on the Xenos the same microcode operations give the same bits in both. Without precise, DXC (and the
+// drivers after it) fuse multiplies and adds into FMAs, or reorder them, differently in each shader, the last bit of the
+// depth differs and the colour draw fails its test (a port: a car and a barricade drawn in the clear colour). precise
+// keeps each operation that feeds oPos as written (DXIL precise, SPIR-V NoContraction, GLSL precise). Off by default: it
+// changes every vertex shader's text (a new shader cache and DKSH rebuild) and can cost speed; a game with the fault
+// turns it on. Unset or 0: every shader's text as before.
+static bool PrecisePosition() {
+    static const bool on = [] {
+        const char* v = std::getenv("RENUT_RECOMP_PRECISE_POS");
+        return v != nullptr && v[0] == '1';
+    }();
+    return on;
+}
+
 static bool DmcTargetWideAlpha() {
     static const bool on = [] {
         const char* v = std::getenv("DMC_TARGET_WIDE_ALPHA");
@@ -2368,6 +2609,10 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
 
     if (DmcTargetWideAlpha())
         out += "#define DMC_TARGET_WIDE_ALPHA 1\n";  // dmc_devil-nx: shader_common.h's banjoTrim
+    if (const uint32_t t = TranscendentalTruncateBits())  // port 590: shader_common.h's renutRoundMantissa
+        out += fmt::format("#define RENUT_TRANSCENDENTAL_TRUNCATE_BITS {}u\n", t);
+    if (XenosMul_Mode() == XenosMulMode::kSelect)  // port 612: shader_common.h's renutXMul / renutXDot as selects
+        out += "#define RENUT_XENOS_MUL_SELECT 1\n";
     out += CUBE_SLOTS_PLACEHOLDER;  // pgr3-nx: RENUT_CUBE_SLOTS or nothing, decided at the end (see there)
     out += include;
     out += '\n';
@@ -2742,8 +2987,8 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
                 }
             }
             assert(locatedInput);
-            // kanelynch-nx (2026-12-04): say which element has no row (the assert is gone in a release build, and DXC
-            // only says "partial explicit stage input location assignment").
+            // Port 609 (kanelynch-nx, 2026-12-04): which element has no row (the assert is gone in a release build, and
+            // DXC only says "partial explicit stage input location assignment").
             if (!locatedInput)
                 fprintf(stderr, "renut_vertex_input_without_location: %s%u\n",
                     USAGE_SEMANTICS[uint32_t(vertexElement.usage)], uint32_t(vertexElement.usageIndex));
@@ -2767,7 +3012,7 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
         out += "\tin uint iInstanceId : SV_InstanceID,\n";
     #endif
 
-        out += "\tout float4 oPos : SV_Position";
+        out += PrecisePosition() ? "\tout precise float4 oPos : SV_Position" : "\tout float4 oPos : SV_Position";  // port 684
 
         for (auto& [usage, usageIndex] : INTERPOLATORS)
             print(",\n\tout float4 o{0}{1} : {2}{1}", USAGE_VARIABLES[uint32_t(usage)], usageIndex, USAGE_SEMANTICS[uint32_t(usage)]);
@@ -2915,8 +3160,10 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
 
                 value = definition->values[i].get();
 
+                const bool unsignedCountStart = LoopCountUnsigned();  // port 915
                 println("\tint4 i{} = int4({}, {}, {}, {});",
-                    (definition->registerIndex - 8992) / 4 + i, x, y, z, w);
+                    (definition->registerIndex - 8992) / 4 + i, unsignedCountStart ? int(uint8_t(x)) : int(x),
+                    unsignedCountStart ? int(uint8_t(y)) : int(y), int(z), int(w));
 #ifdef RENUT_RECOMP
                 definedLoops.insert((definition->registerIndex - 8992) / 4 + i);
 #endif
@@ -3047,6 +3294,8 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
     out += "\tfloat ps = 0.0;\n";
 #ifdef RENUT_RECOMP
     out += "\tfloat lod = 0.0;\n";
+    if (RegGradientsOn())
+        out += REG_GRADIENTS_PLACEHOLDER;  // port 916: gradH and gradV, when the shader uses them
     if (!isPixelShader)
     {
         // Export targets with no host output: point size and memexport address/data.
@@ -4353,7 +4602,8 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
         for (uint32_t loop : usedLoops)
         {
             if (!definedLoops.count(loop))
-                declarations += fmt::format("\tint4 i{0} = g_LoopConstant({0});\n", loop);
+                declarations += fmt::format("\tint4 i{0} = {1}({0});\n", loop,
+                    LoopCountUnsigned() ? "g_LoopConstant" : "g_LoopConstantSigned");  // port 915
         }
         // Registers above the 32 declared below (Xenos has 128). Halo 3's largest shaders use r32 and r33.
         for (uint32_t reg = 32; reg < 128; reg++)
@@ -4415,6 +4665,8 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
         if (size_t at = out.find(CUBE_SLOTS_PLACEHOLDER); at != std::string::npos)
             out.replace(at, CUBE_SLOTS_PLACEHOLDER.size(), slots);
     }
+    if (size_t at = out.find(REG_GRADIENTS_PLACEHOLDER); at != std::string::npos)  // port 916
+        out.replace(at, REG_GRADIENTS_PLACEHOLDER.size(), usesRegGradients ? "\tfloat3 gradH = 0.0;\n\tfloat3 gradV = 0.0;\n" : "");
     if (size_t at = out.find(CONTROL_POINTS_PLACEHOLDER); at != std::string::npos)
     {
         out.replace(at, CONTROL_POINTS_PLACEHOLDER.size(), fetchesControlPoints
