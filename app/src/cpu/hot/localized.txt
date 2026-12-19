@@ -3,3 +3,8 @@
 # (out/pc_runs/renut4/pc_profile.log, all seven 60-s windows; shares are of every busy sample of every thread).
 # A line is "<address> [options] <what>". The first five carry the hand-written natives (hand.txt): their hooks.
 # kanelynch-nx (2026-12-04): Katamari's entries taken out; this game's come from its own profiles.
+# kanelynch-nx (2026-12-19): the hooks of the three library natives (hand.txt; the bulk list leaves a hand.txt function
+# out, so without a line here its native runs only inside its callers' copies).
+825D5820 C runtime memcpy (hand-written native, banjo-nx's)
+825D7890 C runtime memset (hand-written native, banjo-nx's)
+825D0810 C runtime memmove (hand-written native, bangaio-nx's)

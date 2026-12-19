@@ -14,3 +14,8 @@
 # (ARM) profile of the package rc1 (out/emu_runs/emu10_profile), ARM samples in brackets.
 
 # kanelynch-nx (2026-12-04): Katamari's entries taken out; this game's come from its own profiles.
+# kanelynch-nx (2026-12-19, the rebase): natives of the natives library (natives/README.md) that tools/natives_find.py
+# finds in this game's image instruction for instruction (addresses masked), as transformers-nx wired them.
+825D5820 id=82C111C0 exact=r3   # C runtime memcpy, N&B's 82C111C0 words (332 words; console_use6: in the hot copies)
+825D7890 id=82C116F0   # C runtime memset, Katamari's 827E7A40 words (console_use6: 1.4 % of a thread)
+825D0810 id=82424250 exact=r3   # C runtime memmove, Bangai-O's 82424250 words (transformers-nx's copy of its native)

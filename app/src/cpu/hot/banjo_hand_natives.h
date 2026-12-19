@@ -850,4 +850,26 @@ template <class S>
 }  // namespace n_rex_XAudioMixFrameBufferChannel
 
 
+// ---------------------------------------------------------------------------------------------------------------------
+// kanelynch-nx (2026-12-19, the rebase; as transformers-nx 2026-12-17): natives of the natives library that
+// tools/natives_find.py finds in this game's image, instruction for instruction. hand.txt lists them: memcpy (sub_825D5820,
+// N&B's 82C111C0 words) and memset (sub_825D7890, Katamari's 827E7A40 words) use the natives above; memmove is
+// transformers-nx's copy of natives/bangai-o's.
+
+// sub_825D0810 - the XDK C runtime's memmove: the same 47 words as Bangai-O's sub_82424250 (natives/bangai-o,
+// bangaio-nx 2026-10-29). The original: `cmpw cr0,r3,r4; beqlr` (dst == src: nothing, not even a store), `bge` to its
+// own backward byte / word copy (dst > src, SIGNED), else a tail call of memcpy with the same r1 (so memcpy's
+// `std r3,-8(r1)` is in the same slot). Here: equal returns at once; signed dst < src is memcpy's native exactly (its
+// declines run the generated copy, which tail-calls memcpy as the original does); every other call is DECLINED.
+namespace n_82424250 {
+template <class S>
+[[gnu::always_inline]] inline bool Native(PPCContext& __restrict ctx, uint8_t* base, S& s) {
+  if (!On(kMemcpy)) [[unlikely]] return false;
+  const int32_t dst = ctx.r3.s32, src = ctx.r4.s32;
+  if (dst == src) return true;
+  if (dst > src) return false;
+  return n_82C111C0::Native(ctx, base, s);
+}
+}  // namespace n_82424250
+
 }  // namespace banjo::hand
