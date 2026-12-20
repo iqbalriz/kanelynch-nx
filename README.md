@@ -12,7 +12,8 @@ Update #2; the DLC "The Dope Bag" is optional:
 **https://iqbalriz.github.io/kanelynch-nx-installer/**
 
 It makes the whole `switch/kanelynch-nx/` folder for your SD card, in your browser: nothing is uploaded. The NRO alone
-is on the [releases page](https://github.com/iqbalriz/kanelynch-nx/releases), for updating an installed copy.
+is on the [releases page](https://github.com/iqbalriz/kanelynch-nx/releases), for updating an installed copy
+(from 1.0.0 the shader files as well, below).
 
 Updating from 1.0.0: build the zip on the page again (untick the sound and movie re-encoding: you will not copy
 those), then copy only these over your `switch/kanelynch-nx/`: `kanelynch-nx.nro`, `deko3d_glsl.bin` and
