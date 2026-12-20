@@ -397,3 +397,4 @@ Continued (2026-12-08):
   change stays (the console's open 0.9 s -> 26 ms).
 - PGO use2 rebuilt (82,889,555 bytes, sha256 6371d0dc...42ac, build 4cf8bd86, no profile mismatch). Ryujinx emu_use2c
   (MinCommitGB 9: 10 GB free that hour): both opens (34 and 7 ms), no crash.
+- On the card (the user's "Yes, copy it"): build 4cf8bd86 (6371d0dc...42ac, hash matched) over ff71ce19 (the STFS-only test build, superseded; e7e9266d rebuilds it); the logging toml (bd9878d6) stays for the test, the user's own afterwards.
