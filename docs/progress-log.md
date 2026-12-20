@@ -332,3 +332,18 @@ Continued (2026-12-08):
   training build appends to it), deko3d_shaders.bin.idx (checked against the cache's tag and length; rebuilt when it
   does not match). No pgo/ folder on the card yet: the session writes pgo/banjo_pgo_1.stream. To merge into
   E:\klpgo\pgo-inplace2. Put 1.0.0 and its cache back for the A/B afterwards.
+- 2026-12-20, PGO for the rebase: the user's training session on the card (gen2): pgo/banjo_pgo_1.stream, 9,093,741
+  bytes (sha256 a40a696b...c7f7c92b), copied to E:\klpgo\streams_gen2 by the user (sys-autopilot reads text only),
+  with the card's pipeline_list.bin (8,770,971 bytes, e37e2a37...6637) and the session's bnx7 cache (3,594,332 bytes,
+  4f1b0e53...7533) in E:\klpgo\card_gen2. tools/pgo_merge.py --gen-build E:/klpgo/gen2/renut.nro: 1 session, 604
+  .gcda, summary runs = 1 (1.0.0: 596 from two sessions); copied to pgo-inplace/ in the repo (1.0.0's profile is in
+  git history). The use build E:\klpgo\use2 (E:\klpgo\build_use2.bat; PGO use + LTO, in place, the everyday form with
+  the shaders inside): 82,860,883 bytes, sha256 b34ad1d6...2cfc, build 3b565fe4; the build log's only "mismatch" lines
+  are the four Vulkan-header LTO notes 1.0.0's had, no missing profile. Ryujinx emu_use2a (200 s, out/emu_rebase.toml):
+  boot to the main menu, no crash, only the ResolvePath error.
+- A bnx7 cache from both pipeline lists (card_backup's 8,905 pipelines and the new 5,987): 616 variants, the same set
+  as out/rebase_cache (out/rebase_cache2/merged.bin). The session's own cache holds more (3.6 MB: what it compiled
+  while playing), so the A/B's new build keeps that one.
+- The console stopped answering after the session (asleep or off); the A/B's card swap waits for it: 1.0.0
+  (c0fa2d57) with the bnx6 cache (3aba0f89) first, then use2 with the session's cache (4f1b0e53), same toml, same
+  stretch; the card keeps use2 afterwards.
