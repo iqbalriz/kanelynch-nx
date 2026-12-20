@@ -432,3 +432,13 @@ current toml".
   and deko3d_shaders.bin (bnx6 refused); pipeline_list.bin optional; the game files, dlc/, saves and the toml stay.
 - Pushed (the user's "Push both"): kanelynch-nx ultimate -> master (2b7abd92..a7099683), kanelynch-nx-installer master (9accad2..3d47c94). The live page: version 1.0.1, check_release 6 of 6, cache tag bnx7. The GitHub release is the user's to make (the NRO: the installer's release/kanelynch-nx.nro, a4000b62).
 - Release v1.0.1 published by the user (target master, latest, not a pre-release): kanelynch-nx.nro, 80,325,459 bytes, sha256 a4000b62...9249 (GitHub's digest), the same as the installer's release/kanelynch-nx.nro.
+- 1.0.1's release command, for the next release (in kanelynch-nx-installer; Windows Python 3.14):
+  `python tools/make_release.py --port ../kanelynch-nx --nro E:/klpgo/use2_release_1.0.1.nro --game ../game
+  --file "../kanelynch-nx/dist/switch/kanelynch-nx/renut_play.toml:kanelynch.toml" --version 1.0.1 --update ../update
+  --records ../kanelynch-nx/out/kanelynch_shader_records.json --pipeline-list E:/klpgo/pred101/pipeline_list.bin
+  --predicted E:/klpgo/pred101/predicted.txt --coverage 95:0.1786 --coverage 99:0.0421 --variant-arg=--shipped-only
+  --variant-arg=--code-copy --variant-arg=4:6 --variant-arg=--res-copies --variant-arg=--res-odd-heights`;
+  then `node test/full_node.mjs ../game OUT.zip --update=../update --no-audio --no-movies
+  --native-glsl=../kanelynch-nx/out/deko3d_shaders/glsl_opt --reference [--coverage=99]` and
+  `python test/check_zip.py OUT.zip ../game ../update` per level. The predicted list: tools/deko3d_variant_predict.py
+  --sample <merged list> --table out/deko3d_shaders/shader_cache_deko3d.cpp --glsl out/deko3d_shaders/glsl_opt.
