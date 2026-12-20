@@ -385,3 +385,15 @@ Continued (2026-12-08):
 - On the card for the crash test (the user's "Yes, copy it"): use2 with the STFS fix (ff71ce19...cd84, hash matched)
   over b34ad1d6 (no local copy left: E:\klpgo\use2 was rebuilt; c83216cd rebuilds it), the logging toml (bd9878d6)
   over the user's (6c96bdb6, kept in out/console_ab1/card_kanelynch.toml); the bnx7 cache as it was.
+- Console run with the STFS fix (console_fix1, the first start): crashed again at the start's open, the same as
+  1.0.0's (a call to 0, lr 822D676C, sub_822D6730's virtual call over the list at +140/+144) in the same millisecond
+  the open ended, which now took 26 ms ([stfs] 6.7 ms, 1 hash table). So the open's length was not the cause.
+- The cause: the game's DLC open (sub_8257DF98) calls XamContentCreateEx (through sub_8268F000) with an overlapped and
+  the disposition and license mask pointers on its own stack (r7 = r1+88, r8 = r1+84), and returns at once. The
+  deferred open wrote both when it ended, on the dispatch thread, into whatever frame the main thread had there by
+  then (a 0 among them): the null call, and the stale list pointer of the rebased crash. The fix,
+  xam_content_create_outputs_now (on, commit 4cf8bd86): the open runs in the call, only the overlapped's completion is
+  deferred. PC verify xam_now1 (420 s): 0 differences, gameplay; the opens on the game's thread, 1-2 ms. The STFS
+  change stays (the console's open 0.9 s -> 26 ms).
+- PGO use2 rebuilt (82,889,555 bytes, sha256 6371d0dc...42ac, build 4cf8bd86, no profile mismatch). Ryujinx emu_use2c
+  (MinCommitGB 9: 10 GB free that hour): both opens (34 and 7 ms), no crash.
