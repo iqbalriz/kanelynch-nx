@@ -398,3 +398,9 @@ Continued (2026-12-08):
 - PGO use2 rebuilt (82,889,555 bytes, sha256 6371d0dc...42ac, build 4cf8bd86, no profile mismatch). Ryujinx emu_use2c
   (MinCommitGB 9: 10 GB free that hour): both opens (34 and 7 ms), no crash.
 - On the card (the user's "Yes, copy it"): build 4cf8bd86 (6371d0dc...42ac, hash matched) over ff71ce19 (the STFS-only test build, superseded; e7e9266d rebuilds it); the logging toml (bd9878d6) stays for the test, the user's own afterwards.
+- Console test of 4cf8bd86 (console_fix2, the user, four starts into M01_A past the first cutscene): 4 of 4 clean,
+  8 DLC opens (each start's and the reopen after the cutscene), mounts 6.0-8.9 ms, no crash, rex_crash.log
+  untouched. Before the fix 3 of 6 starts had crashed (1.0.0 1 of 2, the rebased build 1 of 2, the STFS-only build
+  1 of 1). The user's toml put back (6c96bdb6, hash matched); the card keeps 4cf8bd86 with the session's bnx7 cache.
+- 1.0.0 has the same bug (its start crash): a 1.0.1 would want this fix. The A/B numbers (a951f460) stand: the fix
+  is in XamContentCreate only.
