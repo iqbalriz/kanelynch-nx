@@ -3,7 +3,7 @@
 <h1 align=center>kanelynch-nx</h1>
 
 <p align=center>Kane &amp; Lynch: Dead Men (Xbox 360) on the Nintendo Switch, as homebrew.<br>
-Version 1.0.0 by Iqbalriz.</p>
+Version 1.0.1 by Iqbalriz.</p>
 
 ## Install
 
@@ -26,8 +26,8 @@ is on the [releases page](https://github.com/iqbalriz/kanelynch-nx/releases), fo
   brightness, rumble, the button layout, sideways Joy-Cons and the menu's own look.
 - Smaller on the SD card: the sound as Opus and the movies as H.265 (played by the Switch's video hardware) when the
   installer re-encodes them.
-- Built with PGO and LTO, trained on the junkyard fight and the police-car explosion, with 810 hot functions as machine
-  copies; logging off.
+- Built with PGO and LTO (trained again for 1.0.1, on the latest ReXGlue/Renut base), with the hot functions as
+  machine copies; logging off.
 
 ## Building
 

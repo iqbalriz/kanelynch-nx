@@ -404,3 +404,23 @@ Continued (2026-12-08):
   1 of 1). The user's toml put back (6c96bdb6, hash matched); the card keeps 4cf8bd86 with the session's bnx7 cache.
 - 1.0.0 has the same bug (its start crash): a 1.0.1 would want this fix. The A/B numbers (a951f460) stand: the fix
   is in XamContentCreate only.
+
+## 2026-12-20: 1.0.1
+
+The user: "update the installer to bnx7 and make 1.0.1 and send my switch the latest toml, its okay to replacing my
+current toml".
+- Version 1.0.1 (f0f14fb8). The player toml (dist/switch/kanelynch-nx/renut_play.toml) now lists kanelynch_fa_solo
+  (on, as the NRO's default; e1ffd2e3); nothing else new for players since 1.0.0. On the card as kanelynch.toml
+  (9ef9eeca...0165, hash matched) over the user's 1.0.0 one (6c96bdb6, kept in out/console_ab1/card_kanelynch.toml).
+- The release NRO: E:\klpgo\build_use2_release.bat (use2 re-configured with BANJO_RENUT_RELEASE_SHADERS=ON:
+  build_switch.bat passes CMAKE_EXTRA only to a new folder, so the first try built the everyday form, kept as
+  E:\klpgo\use2_everyday_1.0.1.nro, 897fc603). Release form: 80,325,459 bytes, sha256 a4000b62...9249, build e1ffd2e3,
+  NACP 1.0.1, no profile mismatch; copy E:\klpgo\use2_release_1.0.1.nro. renut_release_shaders.py --keep: the 338
+  shaders' package is the everyday build's byte for byte. E:\klpgo\use2 is now the release form (build_use2.bat with
+  -DBANJO_RENUT_RELEASE_SHADERS=OFF gives the everyday one back).
+- The installer (kanelynch-nx-installer 3d47c94): py/ and shader_common.h synced from the port, wasm/uam and
+  wasm/renut_hlsl rebuilt from it (E:/tools/emsdk, VS 2022 Build Tools' CMake), CACHE_TAG bnx7. The new wasm uam = the
+  PC uam on 338 of 338 shaders; 1.0.0's wasm differed on 338 (uam patch 14). Pipeline lists merged
+  (tools/pipeline_list_merge.py: card_backup 8,905 + card_gen2 882 new = 9,787, E:\klpgo\pred101), predicted 5,197
+  pipelines; 1.0.0's cuts 95:0.1786, 99:0.0421 -> 1,580 / 4,073 variants (1.0.0: 1,479 / 4,060). full_node --reference
+  and check_zip at both levels OK; check_release 6 of 6. Not run from the page on the console yet; nothing pushed.
