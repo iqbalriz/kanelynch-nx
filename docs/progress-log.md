@@ -357,3 +357,14 @@ Continued (2026-12-08):
     thread; guest chain 8230396C (sub_82303788's virtual call vtable+780 over a list at r28+0x10000+21300, a bulk
     copy), 82183E54, 82176A04, 82342A08, then the main loop. verify_rebase3 played M01_A on the PC with 0 differences,
     so the Switch-only parts (PGO use / LTO compile, timing) are suspects as much as the copies. Under investigation.
+  - use2 again (the user's second start): got past the crash point; about 9 min of M01_A, no crash. So the crash is
+    not every time (a race, or a stale entry in the list sub_82482200 walks: it loads r4 from r29+2120+4i, i <
+    *(r29+2116), and sub_82482200 is a bulk copy, line 339 of localized_bulk.txt, its callee 82301378 inlined in it by
+    LTO: the host pc image+0x8ba150 is in sub_82482200 by renut.map). Not solved; next: a PC verify aimed at it.
+  - Result (tools/console_ab_compare.py, new; both aligned at the first M01A_Main.zip read, the 295 s both cover, the
+    same clocks: GPU 460.8 MHz, memory 1600 MHz, frame_cap 60, hand played): 1.0.0 39.76 fps, the rebased PGO build
+    43.27 fps (+8.8 %); under the 59 fps windows 38.32 vs 41.36; the mean 1 % low 22.64 vs 24.34; render thread 10.92
+    vs 8.10 ms a frame (-26 %), GPU 16.39 vs 16.12 ms. The rebased run's whole 9 min: 41.25 fps. Hand played, so the
+    route differs a little between the runs; the render thread's drop is the clearest part.
+  - The card afterwards: use2 (b34ad1d6) with the session's bnx7 cache, the user's own toml back (6c96bdb6, hash
+    matched).
