@@ -424,3 +424,9 @@ current toml".
   (tools/pipeline_list_merge.py: card_backup 8,905 + card_gen2 882 new = 9,787, E:\klpgo\pred101), predicted 5,197
   pipelines; 1.0.0's cuts 95:0.1786, 99:0.0421 -> 1,580 / 4,073 variants (1.0.0: 1,479 / 4,060). full_node --reference
   and check_zip at both levels OK; check_release 6 of 6. Not run from the page on the console yet; nothing pushed.
+- The page test (the user, a new user's install from the local page, 95 %, then play into M01_A): the card has the
+  1.0.1 NRO (a4000b62) and toml (9ef9eeca), hash matched; deko3d_glsl.bin 15,833,208 bytes as the test zip's. The page's
+  cache was kept: 23,299,964 -> 23,998,116 bytes (about 57 variants of 12 KB compiled in the session; 1.0.0's test about
+  10), pipeline_list.bin 14,337,971 -> 14,576,766 (appended). Logging off in the player toml: no log of the session.
+- Updating from 1.0.0 (README): the NRO, deko3d_glsl.bin (15,009,136 bytes in 1.0.0, the GLSL changed with the rebase)
+  and deko3d_shaders.bin (bnx6 refused); pipeline_list.bin optional; the game files, dlc/, saves and the toml stay.

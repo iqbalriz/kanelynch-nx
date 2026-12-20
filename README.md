@@ -14,6 +14,11 @@ Update #2; the DLC "The Dope Bag" is optional:
 It makes the whole `switch/kanelynch-nx/` folder for your SD card, in your browser: nothing is uploaded. The NRO alone
 is on the [releases page](https://github.com/iqbalriz/kanelynch-nx/releases), for updating an installed copy.
 
+Updating from 1.0.0: build the zip on the page again (untick the sound and movie re-encoding: you will not copy
+those), then copy only these over your `switch/kanelynch-nx/`: `kanelynch-nx.nro`, `deko3d_glsl.bin` and
+`deko3d_shaders.bin` (1.0.1 translates the shaders differently and refuses 1.0.0's shader cache), and if you like
+`pipeline_list.bin`. Keep your game files, `dlc/`, saves and `kanelynch.toml`.
+
 ## Features
 
 - The whole game with Title Update #2: the campaign, two-player co-op in split screen (a second controller or Joy-Con
