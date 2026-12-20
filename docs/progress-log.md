@@ -347,3 +347,13 @@ Continued (2026-12-08):
 - The console stopped answering after the session (asleep or off); the A/B's card swap waits for it: 1.0.0
   (c0fa2d57) with the bnx6 cache (3aba0f89) first, then use2 with the session's cache (4f1b0e53), same toml, same
   stretch; the card keeps use2 afterwards.
+- 2026-12-20, console A/B 1 (console firmware now 23.6.0, Atmosphere 1.12.3; the user's toml with log_level info and
+  log_file_writer on, frame_cap "60"; logs in out/console_ab1/):
+  - 1.0.0 (c0fa2d57, bnx6 cache): the first start aborted about 12 s in, right after XamContentCreate of the DLC's
+    ContentPack000: "Call to invalid or unregistered function at guest address 0x00000000", lr 822D676C (rex_crash
+    build 5845aaae; an old bug of 1.0.0, not the rebase). The second start: M01_A, about 5 min, 31 windows.
+  - use2 (b34ad1d6, the session's bnx7 cache): M01_A, crashed right after the first cutscene: a write of guest
+    0x29400018 at 82301378's "stfs f0,24(r31)" (lr 82301398: r4 = 0x29400000 given to sub_82301378), on the main
+    thread; guest chain 8230396C (sub_82303788's virtual call vtable+780 over a list at r28+0x10000+21300, a bulk
+    copy), 82183E54, 82176A04, 82342A08, then the main loop. verify_rebase3 played M01_A on the PC with 0 differences,
+    so the Switch-only parts (PGO use / LTO compile, timing) are suspects as much as the copies. Under investigation.
