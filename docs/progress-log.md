@@ -368,3 +368,17 @@ Continued (2026-12-08):
     route differs a little between the runs; the render thread's drop is the clearest part.
   - The card afterwards: use2 (b34ad1d6) with the session's bnx7 cache, the user's own toml back (6c96bdb6, hash
     matched).
+- 2026-12-20, the crash's trigger: all four console starts' logs, the two crashes (1.0.0's call to 0, the rebased
+  build's stale pointer) both fell in the same millisecond as an XamContentCreate of the DLC's ContentPack000 ending
+  (1.0.0: the start's open; the rebased build: the reopen after M01_A's first cutscene; the game closes the pack at a
+  mission's load and opens it again ~18 s later). That open took 0.7-1.1 s on the console (7-60 ms on the PC, 316 ms in
+  Ryujinx): the mount walked every file's block chain through the level-0 hash tables, 662 reads of 4 KB at new places
+  in the 463 MB package. A slow open that ends in the first frames of play is a timing the 360 never gives the game.
+  (A PC run with kernel_deferred_overlapped_delay_ms 900, dlcslow1, did not crash: on the PC the reopen comes 2 s after
+  the close, still in the load, so it did not reproduce the console's timing.)
+- The fix (stfs_contiguous_fast, on): a file the directory entry marks contiguous gets its block list computed (block
+  n + 1 after block n), no hash table read; Xenia's own TODO in ReadSTFS. stfs_contiguous_check (PC run stfs_check1,
+  420 s, 0 differences): 85 of the package's 91 entries contiguous, every computed list the same as its chain, 0 differ,
+  both opens. A [stfs] line now logs each mount (files, hash tables read, ms). Ryujinx emu_use2b (PGO use2 rebuilt,
+  82,873,171 bytes, sha256 ff71ce19...cd84, build a951f460+changes): 1 hash table, mount 29.4 ms, the open 47 ms
+  (316 ms before), no crash. The console's time and whether the crash is gone: the next console run.

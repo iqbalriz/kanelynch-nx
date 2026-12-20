@@ -146,6 +146,10 @@ class StfsContainerDevice : public Device {
   uint32_t block_step[2];
 
   std::unordered_map<size_t, StfsHashTable> cached_hash_tables_;
+  // kanelynch-nx (2026-12-20, stfs_contiguous_fast): files given a computed block list, and the check's tallies.
+  size_t contiguous_files_ = 0;
+  size_t contiguous_checked_same_ = 0;
+  size_t contiguous_checked_differ_ = 0;
 };
 
 }  // namespace rex::filesystem

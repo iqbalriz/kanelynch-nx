@@ -16,10 +16,32 @@
 #include <queue>
 #include <vector>
 
+#include <chrono>
+
+#include <rex/cvar.h>
 #include <rex/logging.h>
 #include <rex/filesystem/opus_pcm.h>  // rr6-nx (2026-11-21)
 #include <rex/math.h>
 #include <rex/system/xio.h>
+
+// kanelynch-nx (2026-12-20): a package's mount walked every file's block chain through the level-0 hash tables, one
+// 4 KB read at a new place in the package for each 170 blocks: Kane & Lynch's DLC (463 MB, 664 tables) took 0.7-1.1 s
+// on the console's SD card (7-60 ms on the PC) at each XamContentCreate. The game closes the pack at a mission's load
+// and opens it again ~18 s later; on the console that open ended in the first frames of play, and twice in four starts
+// the main thread crashed in the same millisecond (1.0.0: a call to 0 after the start's open; the rebased build: a
+// stale pointer in sub_82482200's list after the reopen). A file its directory entry marks contiguous has block n + 1
+// after block n (the STFS layout; Xenia's own TODO here), so its list is computed and no hash table is read for it.
+// stfs_contiguous_check walks the chain as well and keeps the walked list where they differ (logged). false: every
+// chain walked, as before.
+REXCVAR_DEFINE_BOOL(stfs_contiguous_fast, true, "Filesystem",
+                    "A package file its directory entry marks contiguous gets its block list computed at the mount "
+                    "(block n + 1 after block n), without reading the hash tables. false: every file's chain walked "
+                    "through the hash tables, as before (a mount of a large DLC package took ~1 s on the SD card)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(stfs_contiguous_check, false, "Filesystem",
+                    "A check of stfs_contiguous_fast: each computed block list compared with the chain's (walked as "
+                    "well); differences logged, and the walked list kept")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 namespace rex::filesystem {
 
@@ -577,6 +599,7 @@ void StfsContainerDevice::BlockToOffsetSVOD(size_t block, size_t* out_address,
 }
 
 StfsContainerDevice::Error StfsContainerDevice::ReadSTFS() {
+  const auto mount_start = std::chrono::steady_clock::now();  // kanelynch-nx (2026-12-20): the mount's time, logged
   auto root_entry = new StfsContainerEntry(this, nullptr, "", &files_);
   root_entry->attributes_ = kFileAttributeDirectory;
   root_entry_ = std::unique_ptr<Entry>(root_entry);
@@ -636,24 +659,62 @@ StfsContainerDevice::Error StfsContainerDevice::ReadSTFS() {
       // Fill in all block records.
       // It's easier to do this now and just look them up later, at the cost
       // of some memory. Nasty chain walk.
-      // TODO(benvanik): optimize if flags.contiguous is set.
+      // kanelynch-nx (2026-12-20, stfs_contiguous_fast): a file its directory entry marks contiguous gets its block
+      // list computed (block n + 1 follows block n), without the chain walk's hash table reads; see the cvar.
       if (entry->attributes() & system::X_FILE_ATTRIBUTE_NORMAL) {
-        uint32_t block_index = dir_entry.start_block_number();
         size_t remaining_size = dir_entry.length;
-        while (remaining_size && block_index != kEndOfChain) {
-          size_t block_size = std::min(static_cast<size_t>(kBlockSize), remaining_size);
-          size_t offset = BlockToOffsetSTFS(block_index);
-          entry->block_list_.push_back({0, offset, block_size});
-          remaining_size -= block_size;
-          auto block_hash = GetBlockHash(block_index);
-          // Port 505 (dmc_devil-nx v1.0.1, 546fed5): a damaged chain's block without a hash entry ends the file's
-          // list (it read through a null pointer); the file keeps the blocks found, and the short length is reported
-          // below as before.
-          if (!block_hash) {
-            REXFS_ERROR("ReadSTFS: no block hash for file block 0x{:X}: its chain ends here", block_index);
-            break;
+        auto walk_chain = [&](decltype(entry->block_list_)& list) {
+          uint32_t block_index = dir_entry.start_block_number();
+          size_t remaining = dir_entry.length;
+          while (remaining && block_index != kEndOfChain) {
+            size_t block_size = std::min(static_cast<size_t>(kBlockSize), remaining);
+            size_t offset = BlockToOffsetSTFS(block_index);
+            list.push_back({0, offset, block_size});
+            remaining -= block_size;
+            auto block_hash = GetBlockHash(block_index);
+            // Port 505 (dmc_devil-nx v1.0.1, 546fed5): a damaged chain's block without a hash entry ends the file's
+            // list (it read through a null pointer); the file keeps the blocks found, and the short length is
+            // reported below as before.
+            if (!block_hash) {
+              REXFS_ERROR("ReadSTFS: no block hash for file block 0x{:X}: its chain ends here", block_index);
+              break;
+            }
+            block_index = block_hash->level0_next_block();
           }
-          block_index = block_hash->level0_next_block();
+          return remaining;
+        };
+        static const bool contiguous_fast = REXCVAR_GET(stfs_contiguous_fast);
+        static const bool contiguous_check = REXCVAR_GET(stfs_contiguous_check);
+        if (contiguous_fast && dir_entry.flags.contiguous) {
+          uint32_t block_index = dir_entry.start_block_number();
+          while (remaining_size) {
+            size_t block_size = std::min(static_cast<size_t>(kBlockSize), remaining_size);
+            entry->block_list_.push_back({0, BlockToOffsetSTFS(block_index), block_size});
+            remaining_size -= block_size;
+            ++block_index;
+          }
+          ++contiguous_files_;
+          if (contiguous_check) {
+            decltype(entry->block_list_) walked;
+            const size_t walked_remaining = walk_chain(walked);
+            bool same = walked_remaining == 0 && walked.size() == entry->block_list_.size();
+            for (size_t i = 0; same && i < walked.size(); ++i) {
+              same = walked[i].file == entry->block_list_[i].file && walked[i].offset == entry->block_list_[i].offset &&
+                     walked[i].length == entry->block_list_[i].length;
+            }
+            if (same) {
+              ++contiguous_checked_same_;
+            } else {
+              ++contiguous_checked_differ_;
+              REXFS_ERROR("[stfs] contiguous check: {}'s computed block list differs from its chain ({} blocks vs {} "
+                          "walked, {} bytes the walk did not find); the walked one kept",
+                          name, entry->block_list_.size(), walked.size(), walked_remaining);
+              entry->block_list_ = std::move(walked);
+              remaining_size = walked_remaining;
+            }
+          }
+        } else {
+          remaining_size = walk_chain(entry->block_list_);
         }
 
         if (remaining_size) {
@@ -697,6 +758,15 @@ StfsContainerDevice::Error StfsContainerDevice::ReadSTFS() {
     assert_always();
   }
 
+  // kanelynch-nx (2026-12-20): what the mount read and how long it took (stfs_contiguous_fast).
+  REXFS_INFO("[stfs] {}: {} entries, {} files with a computed block list, {} hash tables read, {:.1f} ms{}",
+             rex::path_to_utf8(host_path_.filename()), all_entries.size(), contiguous_files_,
+             cached_hash_tables_.size(),
+             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - mount_start).count(),
+             REXCVAR_GET(stfs_contiguous_check)
+                 ? fmt::format("; check: {} the same as their chain, {} differ", contiguous_checked_same_,
+                               contiguous_checked_differ_)
+                 : std::string());
   return Error::kSuccess;
 }
 
