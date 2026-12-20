@@ -431,3 +431,4 @@ current toml".
 - Updating from 1.0.0 (README): the NRO, deko3d_glsl.bin (15,009,136 bytes in 1.0.0, the GLSL changed with the rebase)
   and deko3d_shaders.bin (bnx6 refused); pipeline_list.bin optional; the game files, dlc/, saves and the toml stay.
 - Pushed (the user's "Push both"): kanelynch-nx ultimate -> master (2b7abd92..a7099683), kanelynch-nx-installer master (9accad2..3d47c94). The live page: version 1.0.1, check_release 6 of 6, cache tag bnx7. The GitHub release is the user's to make (the NRO: the installer's release/kanelynch-nx.nro, a4000b62).
+- Release v1.0.1 published by the user (target master, latest, not a pre-release): kanelynch-nx.nro, 80,325,459 bytes, sha256 a4000b62...9249 (GitHub's digest), the same as the installer's release/kanelynch-nx.nro.
