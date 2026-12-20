@@ -382,3 +382,6 @@ Continued (2026-12-08):
   both opens. A [stfs] line now logs each mount (files, hash tables read, ms). Ryujinx emu_use2b (PGO use2 rebuilt,
   82,873,171 bytes, sha256 ff71ce19...cd84, build a951f460+changes): 1 hash table, mount 29.4 ms, the open 47 ms
   (316 ms before), no crash. The console's time and whether the crash is gone: the next console run.
+- On the card for the crash test (the user's "Yes, copy it"): use2 with the STFS fix (ff71ce19...cd84, hash matched)
+  over b34ad1d6 (no local copy left: E:\klpgo\use2 was rebuilt; c83216cd rebuilds it), the logging toml (bd9878d6)
+  over the user's (6c96bdb6, kept in out/console_ab1/card_kanelynch.toml); the bnx7 cache as it was.
