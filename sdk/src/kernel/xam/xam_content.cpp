@@ -40,6 +40,20 @@ REXCVAR_DEFINE_BOOL(xam_content_resolve, false, "Kernel",
                     "false, or content not found: 'not found', as before (port 568). Off by default: a game that asks "
                     "for DLC it has installed takes its 'DLC present' path once this answers");
 
+// kanelynch-nx (2026-12-20): XamContentCreate(Ex) with an overlapped: the game's caller may pass the disposition and
+// license mask pointers on its own stack and return at once (Kane & Lynch's DLC open, sub_8257DF98: r7 = r1+88,
+// r8 = r1+84, then its frame is gone). The deferred open wrote both when it finished, on the dispatch thread, into
+// whatever frame the main thread had there by then: a 0 into a live stack slot, and twice in five console starts the main
+// thread crashed in that millisecond (a call to 0 at lr 822D676C; a stale list pointer in sub_82482200). The open
+// now runs in the call (the outputs written while the caller's frame is live) and only the overlapped's completion
+// (result, event, APC) is deferred, as before. false: the whole open deferred, as before.
+REXCVAR_DEFINE_BOOL(xam_content_create_outputs_now, true, "Kernel",
+                    "XamContentCreate with an overlapped: the create or open is done in the call, so the disposition "
+                    "and license mask are written while the caller's frame (which may hold them) is live; the "
+                    "overlapped still completes later. false: the whole operation deferred, the outputs written when "
+                    "it ends (into a stack the caller may have left)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
 namespace rex {
 namespace kernel {
 namespace xam {
@@ -333,6 +347,20 @@ u32 xeXamContentCreate(u32 user_index, mapped_string root_name, mapped_void cont
     uint32_t extended_error, length;
     return run(extended_error, length);
   } else {
+    static const bool outputs_now = REXCVAR_GET(xam_content_create_outputs_now);
+    if (outputs_now) {
+      // kanelynch-nx (2026-12-20): see xam_content_create_outputs_now.
+      uint32_t extended_error = 0, length = 0;
+      const X_RESULT result = run(extended_error, length);
+      REX_KERNEL_STATE()->CompleteOverlappedDeferredEx(
+          [result, extended_error, length](uint32_t& out_extended_error, uint32_t& out_length) -> X_RESULT {
+            out_extended_error = extended_error;
+            out_length = length;
+            return result;
+          },
+          overlapped_ptr.guest_address());
+      return X_ERROR_IO_PENDING;
+    }
     REX_KERNEL_STATE()->CompleteOverlappedDeferredEx(run, overlapped_ptr.guest_address());
     return X_ERROR_IO_PENDING;
   }
