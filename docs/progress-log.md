@@ -323,3 +323,12 @@ Continued (2026-12-08):
   refused), a bnx7 cache from console run 2's pipeline list (616 variants). Ryujinx: boot, title, attract movie, save,
   main menu at 30 fps, no crash, the same as 1.0.0's NRO under the same script (neither takes player 1's scripted START
   today). tools/make_katamari_tomls.py restored (the base's toml tools import it). PGO: E:\klpgo\build_gen2.bat.
+- 2026-12-20, the user's "Yes, copy it": the PGO training build on the card as kanelynch-nx.nro (E:\klpgo\gen2,
+  111,926,099 bytes, sha256 69efd779...3781, build 3b565fe4, instrumented, LTO) and the bnx7 cache as
+  deko3d_shaders.bin (out/rebase_cache, 2,088,440 bytes, sha256 98def7f0...7024), both hash matched. Replaced on the
+  card, both with local copies checked first: the 1.0.0 NRO (c0fa2d57...e696 = app/out/rel100/renut.nro) and the
+  installer's bnx6 cache (3aba0f89...ce88 = E:\klpgo\inst\card95b\deko3d_shaders.bin). Not touched: kanelynch.toml
+  (1,784 bytes), pipeline_list.bin (7,483,236 bytes, sha256 27ba5f2d...9a23; the list version is still 9, so the
+  training build appends to it), deko3d_shaders.bin.idx (checked against the cache's tag and length; rebuilt when it
+  does not match). No pgo/ folder on the card yet: the session writes pgo/banjo_pgo_1.stream. To merge into
+  E:\klpgo\pgo-inplace2. Put 1.0.0 and its cache back for the A/B afterwards.
