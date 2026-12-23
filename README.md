@@ -3,7 +3,7 @@
 <h1 align=center>kanelynch-nx</h1>
 
 <p align=center>Kane &amp; Lynch: Dead Men (Xbox 360) on the Nintendo Switch, as homebrew.<br>
-Version 1.0.1 by Iqbalriz.</p>
+Version 1.0.2 by Iqbalriz.</p>
 
 ## Install
 
@@ -13,11 +13,15 @@ Update #2; the DLC "The Dope Bag" is optional:
 
 It makes the whole `switch/kanelynch-nx/` folder for your SD card, in your browser: nothing is uploaded. The NRO alone
 is on the [releases page](https://github.com/iqbalriz/kanelynch-nx/releases), for updating an installed copy
-(from 1.0.0 the shader files as well, below).
+(the shader files matter too, below).
+
+Updating from 1.0.1: 1.0.2 has the same NRO, with more of the shaders compiled on the page instead of while you play.
+Build the zip on the page again (untick the sound and movie re-encoding) and copy only `deko3d_shaders.bin` over the one
+in your `switch/kanelynch-nx/`.
 
 Updating from 1.0.0: build the zip on the page again (untick the sound and movie re-encoding: you will not copy
 those), then copy only these over your `switch/kanelynch-nx/`: `kanelynch-nx.nro`, `deko3d_glsl.bin` and
-`deko3d_shaders.bin` (1.0.1 translates the shaders differently and refuses 1.0.0's shader cache), and if you like
+`deko3d_shaders.bin` (since 1.0.1 the shaders are translated differently, and 1.0.0's shader cache is refused), and if you like
 `pipeline_list.bin`. Keep your game files, `dlc/`, saves and `kanelynch.toml`.
 
 ## Features
