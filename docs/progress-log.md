@@ -455,3 +455,5 @@ current toml".
   are only in predicted pipelines have no known layout: those may still compile. Not tried on the console, not pushed.
 - 2026-12-23: 1.0.2 pushed at the user's word (installer ca79d9d, port 43a9566a): the variant lists above, the NRO still
   1.0.1's (a4000b62). The live page: version 1.0.2, check_release 6 of 6. Next: the user's v1.0.2 release on GitHub.
+- 2026-12-23: v1.0.2 released on GitHub by the user (tag at 659fc72d, latest); its kanelynch-nx.nro downloaded and checked:
+  80,325,459 bytes, sha256 a4000b62..., the NRO the installer ships.
