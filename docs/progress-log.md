@@ -453,3 +453,5 @@ current toml".
   million draws). A first run of the new package stayed at the main menu (the scripted START fell into a 1.3 s hitch) and
   was not counted; the counted one holds START for 8 reads instead of 2. 116 (95 %) and 132 (99 %) vertex shaders that
   are only in predicted pipelines have no known layout: those may still compile. Not tried on the console, not pushed.
+- 2026-12-23: 1.0.2 pushed at the user's word (installer ca79d9d, port 43a9566a): the variant lists above, the NRO still
+  1.0.1's (a4000b62). The live page: version 1.0.2, check_release 6 of 6. Next: the user's v1.0.2 release on GitHub.
