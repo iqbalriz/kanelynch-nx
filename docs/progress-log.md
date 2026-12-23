@@ -442,3 +442,14 @@ current toml".
   --native-glsl=../kanelynch-nx/out/deko3d_shaders/glsl_opt --reference [--coverage=99]` and
   `python test/check_zip.py OUT.zip ../game ../update` per level. The predicted list: tools/deko3d_variant_predict.py
   --sample <merged list> --table out/deko3d_shaders/shader_cache_deko3d.cpp --glsl out/deko3d_shaders/glsl_opt.
+- 2026-12-23: the installer's variant lists made again: 1.0.1's lack the raw vertex inputs' constants (ids 1430-1461,
+  1470-1479; `pgr3_gpu_raw_vertex_inputs`, on by default), so every drawn vertex shader was compiled on the console the
+  first time. The command above plus `--variant-arg=--raw-inputs=E:/klpgo/pred101/pipeline_list.bin
+  --variant-arg=--generic` (same NRO, lists, levels; version still 1.0.1): 95 / 99 % 2,640 / 5,276 variants (were 1,580 /
+  4,073; `--raw-inputs` alone 1,590 / 4,113); vertex lines with raw constants in the 95 % list 451 of 1,205 (were 0 of
+  683). deko3d_shaders.bin 38.2 / 46.4 MB (were 23.3 / 30.9). full_node --reference and check_zip OK at both levels.
+  The 95 % package in Ryujinx (270 s, co-op, chapter 1): 1.0.1's compiled 78 at run time, all vertex shaders with raw
+  constants (16 `uam: BLOCKING`, 53 `blocking`, 9 `background`); the new one 0, with more played (2.27 against 1.42
+  million draws). A first run of the new package stayed at the main menu (the scripted START fell into a 1.3 s hitch) and
+  was not counted; the counted one holds START for 8 reads instead of 2. 116 (95 %) and 132 (99 %) vertex shaders that
+  are only in predicted pipelines have no known layout: those may still compile. Not tried on the console, not pushed.
